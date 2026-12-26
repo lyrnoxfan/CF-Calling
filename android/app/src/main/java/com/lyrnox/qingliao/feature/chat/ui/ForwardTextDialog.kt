@@ -1,6 +1,7 @@
 package com.lyrnox.qingliao.feature.chat.ui
 
 import android.widget.Toast
+import com.lyrnox.qingliao.core.network.isDirectRoom
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,7 +52,7 @@ internal fun ForwardTextDialog(repository: ChatRepository, source: ChatUiMessage
                     if (selected.roomId == "lobby") {
                         Text("公共大厅的所有成员均可查看", color = MaterialTheme.colorScheme.error)
                     } else {
-                        Text("房号 ${selected.roomId}", style = MaterialTheme.typography.labelMedium)
+                        Text(if (selected.roomId.isDirectRoom()) "双人私聊" else "房号 ${selected.roomId}", style = MaterialTheme.typography.labelMedium)
                     }
                     Text(
                         source.text, modifier = Modifier.padding(top = 14.dp),
@@ -77,7 +78,7 @@ internal fun ForwardTextDialog(repository: ChatRepository, source: ChatUiMessage
                                     overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall,
                                 )
                                 Text(
-                                    if (target.roomId == "lobby") "公共大厅 · 所有人可见" else target.roomId,
+                                    if (target.roomId == "lobby") "公共大厅 · 所有人可见" else if (target.roomId.isDirectRoom()) "双人私聊" else target.roomId,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     style = MaterialTheme.typography.bodySmall,
                                 )

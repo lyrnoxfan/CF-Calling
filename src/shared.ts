@@ -28,14 +28,23 @@ export async function signed(env:Env,s:string){need(env.APP_SECRET?.length>=32,5
 export async function capability(env:Env,scope:string,expires=now()+120000){return `${expires}.${await signed(env,scope+':'+expires)}`}
 export async function verifyCap(env:Env,token:string|null,scope:string){need(token,403,'授权缺失');const [exp,sig]=token.split('.');need(Number(exp)>now()&&Number(exp)<now()+3600001&&equal(await signed(env,scope+':'+exp),sig||''),403,'授权已过期')}
 export async function session(req:Request,env:Env){const token=req.headers.get('cookie')?.match(/(?:^|;\s*)chat=([^;]+)/)?.[1];need(token,401,'请先输入昵称');const s=await env.DB.prepare('SELECT id,nickname,expires,user_id FROM anonymous_sessions WHERE token_hash=? AND expires>?').bind(await sha(token),now()).first<Session>();need(s,401,'会话已过期，请重新输入昵称');return s}
+export const principal=(s:Session)=>s.user_id?'u:'+s.user_id:'s:'+s.id;
 export async function roomAuth(env:Env,room:string,s:Session){
-  // Read the grant and room in one snapshot. A missing grant is distinct from a missing room.
-  const r=await env.DB.prepare(`SELECT r.id,r.name,r.kind,g.expires AS grantExpires
+  const r=await env.DB.prepare(`SELECT r.id,r.name,r.kind,r.is_direct AS direct,g.expires AS grantExpires
     FROM rooms r LEFT JOIN room_sessions g ON r.kind='private' AND g.room_id=r.id AND g.session_id=?
     WHERE r.id=? AND r.status='active'`).bind(s.id,room)
-    .first<{id:string;name:string;kind:string;grantExpires:number|null}>();
+    .first<{id:string;name:string;kind:string;direct:number;grantExpires:number|null}>();
   need(r,404,'房间不存在');
-  if(r.kind==='private')need(r.grantExpires && r.grantExpires>now(),403,'私人房间授权已过期，请重新输入口令');
+  if(r.direct){
+    // Direct conversations never accept passwords, legacy grants or an account name.
+    const peer=await env.DB.prepare(`SELECT peer.nickname FROM direct_links d
+      JOIN contact_cards mine ON mine.owner=? AND mine.id IN (d.sender,d.receiver)
+      JOIN contact_cards peer ON peer.id=CASE WHEN mine.id=d.sender THEN d.receiver ELSE d.sender END
+      WHERE d.room_id=?`).bind(principal(s),room).first<{nickname:string}>();
+    need(peer,404,'私聊不存在或当前身份无权访问');
+    r.name=peer.nickname;
+    r.grantExpires=s.expires
+  }else if(r.kind==='private')need(r.grantExpires && r.grantExpires>now(),403,'私人房间授权已过期，请重新输入口令');
   return r
 }
 export async function rate(env:Env,key:string,max:number,ms=60000,cost=1){const stub=env.GUARD.get(env.GUARD.idFromName(key));const r=await stub.fetch('https://guard/check',{method:'POST',body:JSON.stringify({max,ms,cost})});need(r.ok,429,'操作过于频繁，请稍后重试')}

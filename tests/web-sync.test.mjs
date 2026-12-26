@@ -433,3 +433,40 @@ test('viewport and composer changes follow the newest message only at the bottom
   await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
   assert.ok(await list.evaluate(el=>el.scrollTop<300&&el.scrollHeight-el.clientHeight-el.scrollTop>600));
 });
+
+test('expired contact access removes messages, pending input and personal codes before reauthentication',async t=>{
+  let loads=0;
+  const {page}=await fixture(t,async(path,route)=>{
+    if(path!=='/api/contacts/open')return false;
+    if(++loads===1)await route.fulfill({json:{code:'QLD1.test',links:[{nickname:'联系人一',status:'sent',tag:'private',id:'123'}]}});
+    else await route.fulfill({status:401,json:{error:'会话已过期'}});
+    return true;
+  });
+  await page.setViewportSize({width:1100,height:760});
+  await page.getByText('历史-lobby').waitFor();
+  await page.fill('#messageText','不能泄漏的草稿');
+  await page.click('#contactsTab');await page.getByText('联系人一').waitFor();
+  await page.click('#refreshContacts');await page.locator('#entry[open]').waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.isVisible('#entry'),true);
+  for(const id of ['#myDirectCode','#messageText'])assert.equal(await page.inputValue(id),'');
+  for(const id of ['#contactsList','#messageList','#recentList'])assert.equal(await page.textContent(id),'');
+});
+
+test('direct calls target the online peer and never fall back to group dialing',async t=>{
+  const started=[];
+  const {page,sockets}=await fixture(t,async(path,route)=>{
+    if(path.endsWith('/state'))await route.fulfill({json:{room:{name:'好友',kind:'private',direct:true},call:null}});
+    else if(path.endsWith('/call-start')){
+      started.push(route.request().postDataJSON());
+      await route.fulfill({status:503,json:{error:'暂不可用'}})
+    }else return false;
+    return true;
+  });
+  await page.click('#audioCall');await page.getByText('对方目前不在线').waitFor();
+  assert.equal(await page.isVisible('#dialDialog'),false);assert.deepEqual(started,[]);
+  sockets[0].send(JSON.stringify({type:'presence',members:[{id:'peer1',nickname:'好友'}],count:2,livePeers:[]}));
+  await page.getByText('2 人在线').waitFor();
+  await page.click('#videoCall');await page.getByText('暂不可用',{exact:true}).waitFor();
+  assert.deepEqual(started,[{kind:'video',target:'peer1'}])
+});

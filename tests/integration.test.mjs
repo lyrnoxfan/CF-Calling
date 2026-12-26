@@ -202,3 +202,58 @@ test('formerly reserved names can create independent sessions without changing a
   }
  } finally {await Promise.all(contexts.map(c=>c.close()))}
 });
+
+test('direct contact request, acceptance, messaging, reload and isolation from a same-name outsider',{timeout:85000},async()=>{
+ const contexts=await Promise.all([1280,390,1080].map(width=>browser.newContext({viewport:{width,height:820}})));
+ try{
+  const pages=await Promise.all(contexts.map(c=>c.newPage()));
+  const [a,b,c]=pages,errors=[];
+  await Promise.all(pages.map(async(p,i)=>{
+   p.on('pageerror',err=>errors.push(err.message));p.setDefaultTimeout(12000);
+   await p.goto(base);
+   await p.fill('#nickname',i===0?'林舟':'小满');await p.click('#entryForm button');
+   await p.locator('.connection.connected').waitFor({state:'attached'});
+  }));
+  await b.click('#menuToggle');await b.click('#contactsTab');
+  await b.locator('#myDirectCode:enabled').waitFor();
+  const code=await b.inputValue('#myDirectCode');assert.match(code,/^QLD1\./);
+  await a.click('#contactsTab');await a.locator('#myDirectCode:enabled').waitFor();
+  await a.click('#showAddContact');
+  await a.fill('#contactCode','QLF1.legacy');await a.click('#contactForm button');
+  await a.getByText(/这是旧版共享码/).waitFor();
+  await a.fill('#contactCode',code);await a.click('#contactForm button');
+  await a.getByText('申请已发送').waitFor();
+  await b.click('#refreshContacts');await b.locator('.contact-action.accept').waitFor();
+  assert.equal(await b.isVisible('#contactForm'),false);
+  await b.click('.contact-action.accept');await b.locator('#directBadge').waitFor();
+  await a.click('#refreshContacts');await a.locator('#contactsList button.contact-row').waitFor();
+  await a.click('#contactsList button.contact-row');await a.locator('#directBadge').waitFor();
+  const rid=new URL(a.url()).searchParams.get('room');
+  assert.match(rid,/^dm-/);assert.equal(new URL(b.url()).searchParams.get('room'),rid);
+  await a.locator('#count').getByText('2 人在线').waitFor();
+  assert.equal(await a.locator('#roomName').textContent(),'小满');
+  assert.equal(await b.locator('#roomName').textContent(),'林舟');
+  assert.equal(await b.isVisible('#roomCode'),false);
+  await a.click('#moreToggle');assert.equal(await a.isVisible('#share'),false);await a.click('#moreToggle');
+  await a.fill('#messageText','周六下午一起去看展吗？');await a.click('#send');
+  await b.getByText('周六下午一起去看展吗？',{exact:true}).waitFor();
+  await b.fill('#messageText','好啊，我来预约门票。');await b.click('#send');
+  await a.getByText('好啊，我来预约门票。',{exact:true}).waitFor();
+  await b.reload();await b.getByText('周六下午一起去看展吗？',{exact:true}).waitFor();
+  if(process.env.DIRECT_PREVIEW_DIR){
+   await a.click('#contactsTab');await a.locator('#contactsList button.contact-row').waitFor();
+   await a.screenshot({path:join(process.env.DIRECT_PREVIEW_DIR,'contacts.png')});
+   await b.screenshot({path:join(process.env.DIRECT_PREVIEW_DIR,'direct.png')});
+  }
+  assert.deepEqual((await api(c,'/api/contacts/open','POST',{})).body.links,[]);
+  for(const op of ['history','state','search?q=test','call-state']){
+   assert.equal((await api(c,'/api/r/'+rid+'/'+op)).status,404)
+  }
+  assert.equal((await api(c,'/api/r/'+rid+'/join','POST',{password:code})).status,404);
+  const denied=await c.evaluate(rid=>new Promise(resolve=>{
+   const w=new WebSocket('ws://localhost:8787/api/r/'+rid+'/ws');
+   w.onopen=()=>{w.close();resolve(false)};w.onerror=()=>resolve(true)
+  }),rid);
+  assert.ok(denied);assert.deepEqual(errors,[]);
+ }finally{await Promise.all(contexts.map(ctx=>ctx.close()))}
+});

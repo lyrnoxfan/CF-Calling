@@ -34,7 +34,7 @@ export class ChatRoom {
  }
  async fetch(req:Request):Promise<Response>{return this.ordered(async()=>{try{
  const s=JSON.parse(req.headers.get('x-chat-session')||'null') as Session;const rid=req.headers.get('x-chat-room')!;need(s&&s.expires>now(),401);const r=await roomAuth(this.env,rid,s);const url=new URL(req.url);const [,op,arg]=url.pathname.match(/\/r\/[^/]+\/([^/]+)(?:\/([^/]+))?$/)!;
- if(op==='state'&&req.method==='GET')return json({room:{id:r.id,name:r.name,kind:r.kind},call:await this.calls.snapshot(s)});
+ if(op==='state'&&req.method==='GET')return json({room:{id:r.id,name:r.name,kind:r.kind,...(r.direct?{direct:true}:{})},call:await this.calls.snapshot(s)});
  if(op==='ws'&&req.headers.get('upgrade')?.toLowerCase()==='websocket'){
    need(this.state.getWebSockets().length<200,429,'房间连接数已达上限');await rate(this.env,'ws:'+s.id,30);
    const peer=id(),until=Math.min(s.expires,r.grantExpires??s.expires);
@@ -84,7 +84,7 @@ export class ChatRoom {
  if(op.startsWith('call-'))return await this.calls.handle(op,req,s,rid);
  throw new Fault(404,'接口不存在');
  }catch(e){return json({error:e instanceof Fault?e.message:'房间服务暂时不可用',...(this.env.SFU_DIAGNOSTICS==='true'&&e instanceof Fault&&e.details?{diagnostics:e.details}:{})},e instanceof Fault?e.status:500)}})}
- async webSocketMessage(ws:WebSocket,message:string|ArrayBuffer){try{need(typeof message==='string'&&message.length<=32768,400);const a=ws.deserializeAttachment() as any;need(a.until>now(),403);if(message!=='ping'){if(this.typing(ws,a,message))return;this.liveSignal(ws,a,message);return} const s=await this.env.DB.prepare('SELECT id,nickname,expires FROM anonymous_sessions WHERE id=? AND expires>?').bind(a.sid,now()).first<Session>();need(s,401);await roomAuth(this.env,a.rid,s);await rate(this.env,'ping:'+s.id,12);if(message==='ping')ws.send(JSON.stringify({type:'pong'}));else need(false,400)}catch{ws.close(4003,'授权过期或消息无效')}}
+ async webSocketMessage(ws:WebSocket,message:string|ArrayBuffer){try{need(typeof message==='string'&&message.length<=32768,400);const a=ws.deserializeAttachment() as any;need(a.until>now(),403);if(message!=='ping'){if(this.typing(ws,a,message))return;this.liveSignal(ws,a,message);return} const s=await this.env.DB.prepare('SELECT id,nickname,expires,user_id FROM anonymous_sessions WHERE id=? AND expires>?').bind(a.sid,now()).first<Session>();need(s,401);await roomAuth(this.env,a.rid,s);await rate(this.env,'ping:'+s.id,12);if(message==='ping')ws.send(JSON.stringify({type:'pong'}));else need(false,400)}catch{ws.close(4003,'授权过期或消息无效')}}
  private typing(ws:WebSocket,a:any,raw:string){
    // 只有控制帧 {type:'typing'} 会被这里消费；其他 JSON 仍按实时协作信令校验。
    if(!raw.startsWith('{'))return false;

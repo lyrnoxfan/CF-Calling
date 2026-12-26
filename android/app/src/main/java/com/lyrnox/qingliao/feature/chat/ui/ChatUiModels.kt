@@ -1,5 +1,7 @@
 package com.lyrnox.qingliao.feature.chat.ui
 
+import com.lyrnox.qingliao.core.network.isDirectRoom
+
 /**
  * 聊天界面层的只读状态模型（T7）。
  *
@@ -185,6 +187,7 @@ data class ChatUiState(
     val syncGap: Boolean = false,
     val syncGapText: String? = null,
 ) {
+    val isDirect: Boolean get() = roomId.isDirectRoom()
     val isLobby: Boolean get() = roomKind == "lobby"
     val isEmpty: Boolean get() = messages.isEmpty()
 }

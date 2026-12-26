@@ -34,6 +34,10 @@ import com.lyrnox.qingliao.feature.home.HomeFilter
 import com.lyrnox.qingliao.feature.home.HomeShell
 import com.lyrnox.qingliao.feature.home.HomeUiState
 import org.junit.Assert.assertEquals
+import com.lyrnox.qingliao.core.network.ContactAction
+import com.lyrnox.qingliao.core.network.DirectBook
+import com.lyrnox.qingliao.core.network.DirectContact
+import com.lyrnox.qingliao.feature.contacts.DirectContacts
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -109,6 +113,44 @@ class ComposeUiTest {
         composeRule.onNodeWithText("加入视频通话").performClick()
         assertEquals("call42", chosen?.callId)
         assertEquals("video", chosen?.kind)
+    }
+
+    @Test
+    fun privateContactNeedsExplicitConfirmationToOpen() {
+        val code = "QLD1.10361887-f911-4304-8c5c-cf24b45ece56"
+        val room = "dm-10361887-f911-4304-8c5c-cf24b45ece56"
+        val received = DirectContact("r1", "云朵", "abcd1234", "received", null)
+        var opened: String? = null
+        val actions = mutableListOf<Pair<ContactAction, String>>()
+        composeRule.setContent {
+            QingliaoTheme(darkTheme = false) {
+                DirectContacts({ action, value ->
+                    actions.add(action to value)
+                    if (action == ContactAction.ACCEPT) DirectBook(code, listOf(received.copy(status = "friend", roomId = room)), room)
+                    else DirectBook(code, listOf(received))
+                }) { opened = it }
+            }
+        }
+        composeRule.waitForIdle()
+        assertEquals(null, opened)
+        composeRule.onNodeWithText("同意").performClick()
+        composeRule.waitForIdle()
+        assertEquals(ContactAction.ACCEPT to "r1", actions.last())
+        assertEquals(room, opened)
+        composeRule.onNodeWithText("拒绝").assertDoesNotExist()
+    }
+
+    @Test
+    fun privateDialDoesNotOfferGroupCalls() {
+        composeRule.setContent {
+            QingliaoTheme(darkTheme = false) {
+                com.lyrnox.qingliao.feature.call.ChooseCallDialog(
+                    "audio", "林", emptyList(), "self", null, {}, direct = true,
+                ) {}
+            }
+        }
+        composeRule.onNodeWithText("多人通话").assertDoesNotExist()
+        composeRule.onNodeWithText("对方目前不在线").assertIsDisplayed()
     }
 
     private fun sampleState(): HomeUiState {

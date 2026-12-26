@@ -30,7 +30,7 @@ import kotlinx.coroutines.SupervisorJob
 
 /**
  * 手工依赖注入容器（DATA-CONTRACT §6.6）。
- * 全进程单例：唯一 OkHttpClient / Room / Repository；由 QingliaoApplication 持有。
+ * 进程内共享网络客户端。双人私聊使用当前身份独立的内存数据库。
  */
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
@@ -76,10 +76,13 @@ class AppContainer(context: Context) {
         clearReminder = reminders::clear,
     )
 
+    internal val directStore = DirectStore(appContext, this, appScope)
+
     init {
         preferences.migrateLegacyLocalAccountIfNeeded()
         appScope.launch {
             authRepository.authState.collect { state ->
+                directStore.discardIfChanged()
                 if (state is AuthState.SignedOut ||
                     (state is AuthState.SignedIn && !reminders.enabled(state.profile.id))
                 ) reminders.disable()

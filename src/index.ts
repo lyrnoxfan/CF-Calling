@@ -1,5 +1,6 @@
+import {contacts} from './contacts';
 import {AwsClient} from 'aws4fetch';
-import {Env,Session,LIMITS,Fault,need,id,now,text,cid,json,body,session,roomAuth,rate,origin,sha,password,equal,signed,capability,verifyCap,mediaKind,publicMessage,normalizeNickname,normalizeUsername,friendCode} from './shared';
+import {Env,Session,LIMITS,Fault,need,id,now,text,cid,json,body,session,roomAuth,rate,origin,sha,password,equal,signed,capability,verifyCap,mediaKind,publicMessage,normalizeNickname,normalizeUsername,friendCode,principal} from './shared';
 import {relayServers,liveRelayReady} from './live';
 export {ChatRoom} from './room';
 export class Guard {
@@ -18,6 +19,10 @@ export async function sweep(env:Env){
  await env.DB.prepare('DELETE FROM anonymous_sessions WHERE expires<? AND id NOT IN (SELECT session_id FROM room_sessions)').bind(now()).run();
  // Drop ended call records/participants older than 7 days so calls/call_participants do not grow unbounded.
  const callCutoff=now()-7*86400000;
+ await env.DB.prepare('DELETE FROM direct_links WHERE room_id IS NULL AND created<=?').bind(callCutoff).run();
+ await env.DB.prepare(`DELETE FROM contact_cards WHERE owner LIKE 's:%'
+   AND NOT EXISTS(SELECT 1 FROM anonymous_sessions WHERE id=substr(contact_cards.owner,3))
+   AND NOT EXISTS(SELECT 1 FROM direct_links WHERE sender=contact_cards.id OR receiver=contact_cards.id)`).run();
  await env.DB.prepare('DELETE FROM call_participants WHERE call_id IN (SELECT id FROM calls WHERE ended IS NOT NULL AND ended<?)').bind(callCutoff).run();
  await env.DB.prepare('DELETE FROM calls WHERE ended IS NOT NULL AND ended<?').bind(callCutoff).run();
 }
@@ -48,7 +53,8 @@ export default {
    const ip=req.headers.get('cf-connecting-ip')||'local';
    if(p==='/api/session'&&req.method==='POST'){
      await rate(env,'session:'+ip,30,3600000);const b=await body(req);const nickname=normalizeNickname(text(b.nickname,LIMITS.nickname));need(nickname.length>=1,400,'昵称不能为空');let s:Session|null=null;try{s=await session(req,env)}catch{}
-     if(s){await env.DB.prepare('UPDATE anonymous_sessions SET nickname=? WHERE id=?').bind(nickname,s.id).run();if(s.user_id)await env.DB.prepare('UPDATE accounts SET nickname=? WHERE id=?').bind(nickname,s.user_id).run();return json(await sessionPayload(env,{...s,nickname}))}
+     if(s){await env.DB.prepare('UPDATE anonymous_sessions SET nickname=? WHERE id=?').bind(nickname,s.id).run();if(s.user_id)await env.DB.prepare('UPDATE accounts SET nickname=? WHERE id=?').bind(nickname,s.user_id).run();
+       await env.DB.prepare('UPDATE contact_cards SET nickname=? WHERE owner=?').bind(nickname,principal(s)).run();return json(await sessionPayload(env,{...s,nickname}))}
      const token=id()+id();s={id:id(),nickname,expires:now()+LIMITS.sessionMs};await env.DB.prepare('INSERT INTO anonymous_sessions(id,token_hash,nickname,created,expires) VALUES(?,?,?,?,?)').bind(s.id,await sha(token),nickname,now(),s.expires).run();
      const secure=url.protocol==='https:'?'; Secure':'';need(secure||env.DEV_LOCAL==='true',503,'生产环境必须使用 HTTPS');return json(await sessionPayload(env,s),200,{'Set-Cookie':`chat=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${secure}`})
    }
@@ -61,9 +67,12 @@ export default {
      const salt=id(),hash=await password(pw,salt,100000),uid=id();
      await env.DB.prepare('INSERT INTO accounts(id,username,nickname,password_hash,salt,iterations,created) VALUES(?,?,?,?,?,?,?)').bind(uid,username,nickname,hash,salt,100000,now()).run();
      let s=await optionalSession(req,env),token='';
-     if(s){
-       await env.DB.prepare('UPDATE anonymous_sessions SET user_id=?,nickname=? WHERE id=?').bind(uid,nickname,s.id).run();
-       await env.DB.prepare('UPDATE rooms SET owner_user=? WHERE owner_session=? AND owner_user IS NULL').bind(uid,s.id).run();
+     if(s&&!s.user_id){
+       await env.DB.batch([
+         env.DB.prepare('UPDATE anonymous_sessions SET user_id=?,nickname=? WHERE id=? AND user_id IS NULL').bind(uid,nickname,s.id),
+         env.DB.prepare('UPDATE rooms SET owner_user=? WHERE owner_session=? AND owner_user IS NULL').bind(uid,s.id),
+         env.DB.prepare('UPDATE contact_cards SET owner=?,nickname=? WHERE owner=?').bind('u:'+uid,nickname,principal(s))
+       ]);
        s={...s,user_id:uid,nickname};
      }else{
        token=id()+id();s={id:id(),nickname,expires:now()+LIMITS.sessionMs,user_id:uid};
@@ -94,6 +103,7 @@ export default {
    }
    const s=await session(req,env);
    if(p==='/api/session'&&req.method==='GET')return json(await sessionPayload(env,s));
+   if(p.startsWith('/api/contacts/'))return await contacts(req,env,s,p.slice('/api/contacts/'.length),ip);
    if(p==='/api/calls'&&req.method==='GET'){
      await rate(env,'history:calls:'+s.id,30);
      // A participation record is not a grant. Never expose another session's participants,
@@ -103,14 +113,18 @@ export default {
        SELECT p.call_id AS id, c.room_id AS roomId, c.kind, p.joined,
               COALESCE(p.left_at, c.ended) AS leftAt,
               c.owner=p.session_id AS outgoing,
-              CASE WHEN r.kind='public' OR g.expires>? THEN r.name END AS name
+              CASE WHEN r.is_direct=1 THEN peer.nickname
+                   WHEN r.kind='public' OR g.expires>? THEN r.name END AS name
          FROM call_participants p
          JOIN calls c ON c.id=p.call_id
          JOIN rooms r ON r.id=c.room_id AND r.status='active'
          LEFT JOIN room_sessions g ON g.room_id=c.room_id AND g.session_id=p.session_id
+         LEFT JOIN direct_links d ON d.room_id=r.id
+         LEFT JOIN contact_cards mine ON mine.owner=? AND mine.id IN (d.sender,d.receiver)
+         LEFT JOIN contact_cards peer ON mine.id IS NOT NULL AND peer.id=CASE WHEN mine.id=d.sender THEN d.receiver ELSE d.sender END
         WHERE p.session_id=? AND p.joined>=?
         ORDER BY p.joined DESC,p.call_id DESC LIMIT 50
-     `).bind(at,s.id,at-7*86400000).all();
+     `).bind(at,principal(s),s.id,at-7*86400000).all();
      return json({calls:rows.results})
    }
    if(p==='/api/auth/me'&&req.method==='GET')return json(await sessionPayload(env,s));
@@ -178,7 +192,7 @@ export default {
    }
    const m=p.match(/^\/api\/r\/([a-zA-Z0-9-]{1,80})\/([a-z-]+)(?:\/([a-zA-Z0-9-]{1,80}))?$/);need(m,404,'接口不存在');const [,rid,op,arg]=m;
    if(op==='join'&&req.method==='POST'){
-     await rate(env,'join:ip:'+ip,40,60000);await rate(env,'join:ip:'+ip+':'+rid,10,60000);await rate(env,'join:s:'+s.id+':'+rid,10,60000);const r=await env.DB.prepare("SELECT * FROM rooms WHERE id=? AND status='active'").bind(rid).first<any>();need(r,404,'房间不存在');if(r.kind==='private'){const b=await body(req);const pw=text(b.password,LIMITS.passwordMax,LIMITS.passwordMin);need(equal(await password(pw,r.salt,r.iterations),r.password_hash),403,'房间口令不正确');await env.DB.prepare('INSERT INTO room_sessions(room_id,session_id,expires) VALUES(?,?,?) ON CONFLICT(room_id,session_id) DO UPDATE SET expires=excluded.expires').bind(rid,s.id,now()+LIMITS.grantMs).run()}return json({id:r.id,name:r.name,kind:r.kind})
+     await rate(env,'join:ip:'+ip,40,60000);await rate(env,'join:ip:'+ip+':'+rid,10,60000);await rate(env,'join:s:'+s.id+':'+rid,10,60000);const r=await env.DB.prepare("SELECT * FROM rooms WHERE id=? AND status='active'").bind(rid).first<any>();need(r&&!r.is_direct,404,'房间不存在');if(r.kind==='private'){const b=await body(req);const pw=text(b.password,LIMITS.passwordMax,LIMITS.passwordMin);need(equal(await password(pw,r.salt,r.iterations),r.password_hash),403,'房间口令不正确');await env.DB.prepare('INSERT INTO room_sessions(room_id,session_id,expires) VALUES(?,?,?) ON CONFLICT(room_id,session_id) DO UPDATE SET expires=excluded.expires').bind(rid,s.id,now()+LIMITS.grantMs).run()}return json({id:r.id,name:r.name,kind:r.kind})
    }
    const room=await roomAuth(env,rid,s);
    if(op==='live-relay'&&req.method==='POST'){

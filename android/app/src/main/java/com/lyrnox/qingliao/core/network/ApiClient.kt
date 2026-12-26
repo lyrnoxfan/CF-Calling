@@ -353,6 +353,16 @@ class ApiClient(
         )
     }
 
+    override suspend fun contacts(action: ContactAction, value: String): DirectBook {
+        val body = JSONObject()
+        when (action) {
+            ContactAction.OPEN -> Unit
+            ContactAction.REQUEST -> body.put("code", value.trim())
+            else -> body.put("id", value)
+        }
+        return parseDirectBook(executeJson("POST", "/api/contacts/${action.name.lowercase()}", body))
+    }
+
     override suspend fun recentCalls() = parseCallRecords(executeJson("GET", "/api/calls"))
 
     override suspend fun callApi(roomId: String, op: String, body: JSONObject?, cap: String?): JSONObject {

@@ -1,5 +1,7 @@
+import {contacts} from './contacts.js';
+
 // History belongs to the active session. Navigating to a call always rechecks room access.
-export function workspace({api,openRoom,closeDrawer}){
+export function workspace({api,openRoom,closeDrawer,onExpired}){
   const $=id=>document.getElementById(id);
   const ui=document.documentElement;
   const system=matchMedia('(prefers-color-scheme: dark)');
@@ -71,20 +73,27 @@ export function workspace({api,openRoom,closeDrawer}){
       records=result.calls.filter(r=>typeof r?.roomId==='string'&&/^[a-zA-Z0-9-]{1,80}$/.test(r.roomId));
       filterCalls()
     }catch(e){
+      if(request===task&&e.status===401){onExpired(e);return}
       if(request===task)target.textContent=e.status===404?'服务器尚未开启通话记录':'通话记录暂时不可用，点击刷新重试'
     }
   }
-  function switchPane(calls){
-    $('inboxTab').setAttribute('aria-pressed',String(!calls));
-    $('callsTab').setAttribute('aria-pressed',String(calls));
-    $('inboxPane').hidden=calls;$('callsPane').hidden=!calls
+  const addressBook=contacts({api,onExpired,openRoom:id=>{closeDrawer();inbox();openRoom(id)}});
+  function switchPane(name){
+    for(const tab of ['inbox','calls','contacts']){
+      $(tab+'Tab').setAttribute('aria-pressed',String(tab===name));
+      $(tab+'Pane').hidden=tab!==name
+    }
+    if(name!=='contacts')addressBook.reset();
+    if(name!=='calls'){
+      request?.abort();request=null;records=null;kind='all';filterCalls();
+      $('callRows').replaceChildren()
+    }
   }
   function inbox(){
-    request?.abort();request=null;records=null;kind='all';filterCalls();
-    $('callRows').replaceChildren();switchPane(false);
-    $('roomFilter').value='';filter()
+    switchPane('inbox');$('roomFilter').value='';filter()
   }
-  $('callsTab').onclick=()=>{switchPane(true);loadCalls()};
+  $('contactsTab').onclick=()=>{switchPane('contacts');addressBook.load()};
+  $('callsTab').onclick=()=>{switchPane('calls');loadCalls()};
   $('inboxTab').onclick=inbox;
   $('refreshCalls').onclick=loadCalls;
   $('joinShortcut').onclick=()=>{closeDrawer();$('joinRoomMore').click()};

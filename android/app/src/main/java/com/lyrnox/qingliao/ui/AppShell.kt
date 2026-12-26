@@ -107,6 +107,7 @@ import com.lyrnox.qingliao.data.model.AuthState
 import com.lyrnox.qingliao.data.model.MediaRef
 import com.lyrnox.qingliao.feature.call.CallCenter
 import com.lyrnox.qingliao.feature.call.ChooseCallDialog
+import com.lyrnox.qingliao.core.network.isDirectRoom
 import com.lyrnox.qingliao.feature.call.DialRequest
 import com.lyrnox.qingliao.feature.chat.ui.ChatIcons
 import com.lyrnox.qingliao.feature.call.CallOverlay
@@ -296,7 +297,7 @@ private val HomeTab.subtitle: String
     get() = when (this) {
         HomeTab.CHATS -> "会话与消息"
         HomeTab.CALLS -> "语音与视频"
-        HomeTab.CONTACTS -> "好友与好友码"
+        HomeTab.CONTACTS -> "双人私聊与共享会话"
         HomeTab.SETTINGS -> "资料与设置"
     }
 
@@ -687,11 +688,15 @@ private fun RepositoryChatPane(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // 每次进入聊天使用独立 epoch：新 Controller/ViewModel，避免复用已 release 的房间状态。
-    val factory = remember(container, roomId, chatEpoch) {
-        RepositoryChatRuntime.factory(container.chatRepository, roomId, chatScope)
+    val authState by container.authRepository.authState.collectAsStateWithLifecycle()
+    val selfId = (authState as? AuthState.SignedIn)?.profile?.id.orEmpty()
+    val direct = roomId.isDirectRoom()
+    val repository = if (direct) container.directStore.forIdentity(selfId) ?: return else container.chatRepository
+    val factory = remember(repository, roomId, chatEpoch) {
+        RepositoryChatRuntime.factory(repository, roomId, chatScope)
     }
     val chatViewModel: ChatViewModel = viewModel(
-        key = "repo_chat:$roomId:$chatEpoch",
+        key = "repo_chat:$selfId:$roomId:$chatEpoch",
         factory = factory,
     )
     val activity = context as? Activity
@@ -743,7 +748,7 @@ private fun RepositoryChatPane(
                     if (prepared == null) {
                         Toast.makeText(context, "语音处理失败", Toast.LENGTH_SHORT).show()
                     } else {
-                        val sent = container.chatRepository.sendAttachment(roomId, prepared)
+                        val sent = repository.sendAttachment(roomId, prepared)
                         if (sent.isFailure) {
                             Toast.makeText(context, sent.exceptionOrNull()?.message ?: "语音发送失败", Toast.LENGTH_SHORT).show()
                         }
@@ -774,7 +779,7 @@ private fun RepositoryChatPane(
                 if (prepared == null) {
                     Toast.makeText(context, "无法读取文件", Toast.LENGTH_SHORT).show()
                 } else {
-                    val sent = container.chatRepository.sendAttachment(roomId, prepared)
+                    val sent = repository.sendAttachment(roomId, prepared)
                     if (sent.isFailure) {
                         Toast.makeText(context, sent.exceptionOrNull()?.message ?: "发送失败", Toast.LENGTH_SHORT).show()
                     }
@@ -806,8 +811,6 @@ private fun RepositoryChatPane(
     var choosing by remember { mutableStateOf<String?>(null) }
     var existing by remember { mutableStateOf<JSONObject?>(null) }
     var activeTitle by remember { mutableStateOf("") }
-    val authState by container.authRepository.authState.collectAsStateWithLifecycle()
-    val selfId = (authState as? AuthState.SignedIn)?.profile?.id.orEmpty()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
 
     val beginCall: (DialRequest) -> Unit = { dial ->
@@ -874,7 +877,7 @@ private fun RepositoryChatPane(
     ChatRoute(
         viewModel = chatViewModel,
         forwardDialog = { source, dismiss ->
-            ForwardTextDialog(container.chatRepository, source, dismiss)
+            ForwardTextDialog(repository, source, dismiss)
         },
         showBack = showBack,
         onBack = onBack,
@@ -959,7 +962,7 @@ private fun RepositoryChatPane(
     if (choice != null && invite == null && callSession == null && pendingDial == null) {
         val chat by chatViewModel.state.collectAsStateWithLifecycle()
         val title = chat.roomName.ifBlank { if (roomId == "lobby") "公共大厅" else "会话通话" }
-        ChooseCallDialog(choice, title, chat.members, selfId, existing, { choosing = null }, requestCall)
+        ChooseCallDialog(choice, title, chat.members, selfId, existing, { choosing = null }, direct = direct, dial = requestCall)
     }
     if (invite != null && callSession == null && pendingDial == null) {
         val chat by chatViewModel.state.collectAsStateWithLifecycle()

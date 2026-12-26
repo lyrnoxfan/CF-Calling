@@ -141,7 +141,7 @@ internal data class DialRequest(val kind: String, val title: String, val target:
 @Composable
 internal fun ChooseCallDialog(
     kind: String, title: String, members: List<ChatMember>, selfId: String,
-    existing: JSONObject?, dismiss: () -> Unit, dial: (DialRequest) -> Unit,
+    existing: JSONObject?, dismiss: () -> Unit, direct: Boolean = false, dial: (DialRequest) -> Unit,
 ) {
     val video = kind == "video"
     AlertDialog(
@@ -159,10 +159,10 @@ internal fun ChooseCallDialog(
                 }
             } else {
                 LazyColumn(Modifier.heightIn(max = 380.dp)) {
-                    item { CallRow("多人通话", "此会话中的其他成员均可加入", video = video) { dial(DialRequest(kind, title)) } }
-                    item { Text("只呼叫一人", Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.labelLarge) }
+                    if (!direct) item { CallRow("多人通话", "此会话中的其他成员均可加入", video = video) { dial(DialRequest(kind, title)) } }
+                    item { Text(if (direct) "双人私聊" else "只呼叫一人", Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.labelLarge) }
                     val peers = members.filter { it.id.isNotBlank() && it.id != selfId }.distinctBy { it.id }
-                    if (peers.isEmpty()) item { Text("暂无其他在线成员", style = MaterialTheme.typography.bodyMedium) }
+                    if (peers.isEmpty()) item { Text(if (direct) "对方目前不在线" else "暂无其他在线成员", style = MaterialTheme.typography.bodyMedium) }
                     items(peers, key = { it.id }) { person ->
                         CallRow(person.nickname, "#" + person.id.take(8), video = video) {
                             dial(DialRequest(kind, person.nickname, target = person.id))

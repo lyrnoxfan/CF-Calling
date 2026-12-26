@@ -32,11 +32,13 @@ function nearBottom(){const e=$('messages');return e.scrollHeight-e.scrollTop-e.
 let sessionId;
 function identity(){
   if(sessionId&&sessionId!==self.id){
-    navigation.inbox();outbox.clear();drafts.clear();visited.clear();renderRecent();clearReply();closeMessageMenu();
-    $('messageText').readOnly=false;$('messageText').value='';$('messageText').oninput();
+    const current=self;
+    clearIdentity();
+    self=current;
   }
   $('profileInitial').textContent=Array.from(self.nickname)[0]||'我';
   $('profileName').textContent=self.nickname;
+  $('contactHint').textContent=self.account?'好友关系跟随当前账号。':'匿名身份过期后无法找回私聊。';
   const label=self.account?'账号':'匿名';
   $('renameMobile').textContent=label;
   $('renameMobile').setAttribute('aria-label',label+'身份，修改昵称');
@@ -115,8 +117,8 @@ function announceMessage(m){if(!m||m.deleted||announcedMessages.has(m.id))return
 let loaded=false,olderRequest=null,syncRequest=null,entryRequest=null;
 let attempts=0,openTimer,syncRetry;
 const drafts=new Map(),pendingDeletes=new Set();
-const visited=new Map();
-const navigation=workspace({api,openRoom:id=>{if(room!==id)switchRoom(id)},closeDrawer});
+const visited=new Map(),directRooms=new Set();
+const navigation=workspace({api,onExpired:handleAuth,openRoom:id=>{if(room!==id)switchRoom(id)},closeDrawer});
 function renderRecent(){
   const list=$('recentList');
   list.replaceChildren();
@@ -124,7 +126,7 @@ function renderRecent(){
     if(id==='lobby')continue;
     const item=newEl('button','nav-item recent-room'),label=newEl('span','recent-label');
     item.type='button';
-    label.append(newEl('strong','',name),newEl('small','',id));
+    label.append(newEl('strong','',name),newEl('small','',directRooms.has(id)?'双人私聊':id));
     item.append(newEl('span','tile-avatar',Array.from(name)[0]||'群'),label);
     if(id===room){
       item.classList.add('is-current');
@@ -253,7 +255,14 @@ async function resync(){
 function handleAuth(e){
   notice(e.message);
   if(e.status===403){outbox.activate(null);disconnect();openPrivate(false)}
-  if(e.status===401){outbox.activate(null);disconnect();if(!$('entry').open)$('entry').showModal()}
+  if(e.status===401){clearIdentity();if(!$('entry').open)$('entry').showModal()}
+  if(e.status===404&&room.startsWith('dm-')){
+    outbox.activate(null);disconnect();clearConversationView();
+    visited.delete(room);directRooms.delete(room);drafts.delete(room);renderRecent();
+    $('messageText').value='';$('messageText').readOnly=true;$('messageText').oninput();
+    $('roomName').textContent='无法打开私聊';$('empty').hidden=true;
+    localStorage.removeItem('chat-room')
+  }
 }
 function status(kind,label){$('connection').className='connection '+kind;$('connection').textContent=label}
 function disconnect(){
@@ -340,18 +349,43 @@ async function enter(){
   try{
     const b=await api(endpoint('state'),{signal:task.signal});
     if(entryRequest!==task)return;
-    $('roomName').textContent=b.room.name;$('roomCode').hidden=b.room.kind!=='private';
+    if(b.room.direct)directRooms.add(room);
+    $('directBadge').hidden=!b.room.direct;
+    $('share').hidden=!!b.room.direct;
+    $('roomName').textContent=b.room.name;$('roomCode').hidden=!!b.room.direct||b.room.kind!=='private';
     $('lobby').classList.toggle('is-current',room==='lobby');
     $('roomCode').textContent='房号 '+room;$('roomCode').setAttribute('aria-label','房号 '+room+'，点击复制');
     localStorage.setItem('chat-room',room);
     const url=new URL(location.href);url.searchParams.set('room',room);window.history.replaceState({},'',url);
     visited.delete(room);visited.set(room,b.room.name);renderRecent();
-    notice('');restoreDraft();outbox.activate(room);connect();call.refresh(b).catch(e=>notice(e.message));
+    notice('');$('messageText').readOnly=false;restoreDraft();outbox.activate(room);connect();call.refresh(b).catch(e=>notice(e.message));
   }catch(e){
     if(entryRequest!==task)return;
     if(!e.status||e.status>=500||e.status===429)retryConnection();
     else{status('disconnected','未进入会话');handleAuth(e)}
   }finally{clearTimeout(timeout);if(entryRequest===task)entryRequest=null}
+}
+function clearConversationView(){
+    previewObserver?.disconnect();
+    messages.clear();renderedMessages.clear();renderedDividers.clear();announcedMessages.clear();renderedOrder=[];
+    $('messageList').replaceChildren();$('pending').replaceChildren();$('messageAnnouncements').textContent='';
+    $('empty').hidden=false;$('older').hidden=true;$('unread').hidden=true;$('roomCode').hidden=true;
+    $('directBadge').hidden=true;$('share').hidden=true;
+    $('roomName').textContent=room==='lobby'?'公共大厅':'正在打开会话';
+    $('searchInput').value='';$('searchResults').replaceChildren();
+    $('replyText').textContent='';$('replyName').textContent='';deleting=null;
+}
+function clearIdentity(){
+  disconnect();roomGeneration++;loaded=false;next=null;
+  call.unload();call.call=null;call.refreshTicket=null;call.draw();
+  cancelUpload();cancelRecording();alerts.close();
+  for(const id of ['searchDialog','lightbox','forwardDialog','deleteDialog'])$(id).close();
+  navigation.inbox();outbox.activate(null);outbox.clear();drafts.clear();visited.clear();directRooms.clear();
+  clearReply();closeMessageMenu();renderRecent();clearConversationView();
+  $('messageText').readOnly=false;$('messageText').value='';$('messageText').oninput();
+  $('profileName').textContent='未登录';$('profileId').textContent='';$('profileInitial').textContent='我';
+  $('identity').textContent='';$('forwardRoom').replaceChildren();$('forwardPreview').textContent='';
+  self=null;sessionId=null;
 }
 let switching=false;
 async function switchRoom(rid){
@@ -370,13 +404,7 @@ async function switchRoom(rid){
     if(input.value||replyId)drafts.set(room,{text:input.value,replyId});
     clearReply();
     disconnect();roomGeneration++;room=rid;attempts=0;loaded=false;next=null;
-    previewObserver?.disconnect();
-    messages.clear();renderedMessages.clear();renderedDividers.clear();announcedMessages.clear();renderedOrder=[];
-    $('messageList').replaceChildren();$('pending').replaceChildren();$('messageAnnouncements').textContent='';
-    $('empty').hidden=false;$('older').hidden=true;$('unread').hidden=true;$('roomCode').hidden=true;
-    $('roomName').textContent=rid==='lobby'?'公共大厅':'私人群聊';
-    $('searchInput').value='';$('searchResults').replaceChildren();
-    $('replyText').textContent='';$('replyName').textContent='';deleting=null;
+    clearConversationView();
     input.readOnly=drafts.has(room);input.value='';input.oninput();
   }finally{switching=false}
   await enter()
@@ -466,6 +494,11 @@ function drawPeople(){
 }
 function dial(kind){
   if(selected||call.call){call.start(kind,selected);return}
+  if(directRooms.has(room)){
+    const peer=online.find(p=>p.id!==self?.id);
+    if(!peer){notice('对方目前不在线');return}
+    call.start(kind,peer.id);return
+  }
   dialKind=kind;
   $('dialTitle').textContent=kind==='audio'?'发起语音通话':'发起视频通话';
   drawPeople();$('dialDialog').showModal()
@@ -488,7 +521,7 @@ $('forwardMessage').onclick=()=>{
   target.replaceChildren();
   for(const [id,name] of visited){
     if(id===room)continue;
-    target.add(new Option(id==='lobby'?'公共大厅（所有人可见）':name+' · '+id,id));
+    target.add(new Option(id==='lobby'?'公共大厅（所有人可见）':name+' · '+(directRooms.has(id)?'双人私聊':id),id));
   }
   forwarding={id:menuMessage.id,text:menuMessage.text,keys:new Map()};
   closeMessageMenu();
@@ -555,6 +588,7 @@ document.querySelector('.fileButton').onkeydown=ev=>{if(ev.key==='Enter'||ev.key
 document.addEventListener('keydown',ev=>{if(ev.key==='Escape'){closeMessageMenu();$('roomMore').hidden=true;$('moreToggle').setAttribute('aria-expanded','false');$('emojiPicker').hidden=true;$('emojiToggle').setAttribute('aria-expanded','false');closeDrawer();document.querySelector('.memberbar').classList.remove('members-open');$('count').setAttribute('aria-expanded','false')}});
 $('messageText').oninput();$('connection').className='connection connecting';(async()=>{try{self=await api('/api/session');identity();await enter()}catch(e){$('nickname').value=localStorage.getItem('chat-nickname')||'';$('entry').showModal();if(e.status!==401)notice(e.message)}})();
 
+$('entry').addEventListener('cancel',event=>{if(!self)event.preventDefault()});
 $('renameMobile').onclick=()=> $('rename').click();
 
 function syncViewport(){const viewport=window.visualViewport;const root=document.documentElement;root.style.setProperty('--app-height',`${viewport?.height||window.innerHeight}px`);root.style.setProperty('--viewport-top',`${viewport?.offsetTop||0}px`);root.style.setProperty('--header-height',`${document.querySelector('.topbar').getBoundingClientRect().height}px`)}

@@ -48,6 +48,9 @@ interface QingliaoApi {
         onProgress: (bytesRead: Long) -> Unit = {},
     ): File
 
+    suspend fun contacts(action: ContactAction, value: String = ""): DirectBook =
+        throw ApiException(404, "服务器尚未开启双人私聊", ApiErrorKind.BAD_REQUEST)
+
     suspend fun recentCalls(): List<CallRecord> = emptyList()
 
     /** 通话信令：op 为 call-state / call-start / call-join / call-publish 等；body 为 null 时 GET。 */

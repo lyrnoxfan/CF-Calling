@@ -1,13 +1,13 @@
 # 轻聊 Qingliao
 
-[![Android](https://img.shields.io/badge/Android-3.0.0--alpha01-3DDC84?logo=android&logoColor=white)](docs/3.0-alpha.md)
+[![Android](https://img.shields.io/badge/Android-3.0.0--alpha02-3DDC84?logo=android&logoColor=white)](docs/3.0-alpha.md)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0.21-7F52FF?logo=kotlin&logoColor=white)](android/)
 [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?logo=cloudflare&logoColor=white)](src/)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 轻聊（Qingliao）是一款支持匿名与账号两种使用方式的即时通讯应用，提供原生 Android 客户端、移动端优先的网页版，以及基于 Cloudflare Workers 的后端服务。
 
-用户无需注册即可输入昵称进入公共大厅或私人房间，Android 端还支持注册账号。联系人和备注保存在本机。项目采用单一仓库维护客户端、服务端与部署配置。
+用户无需注册即可输入昵称进入公共大厅或私人房间，Android 端还支持注册账号。双人私聊关系绑定当前账号或匿名身份，旧版共享联系人和备注保存在本机。项目采用单一仓库维护客户端、服务端与部署配置。
 
 > **说明**：轻聊不提供端到端加密（E2EE）。聊天内容与媒体由服务端处理和保存；昵称可以重复，不能作为身份证明。
 
@@ -28,6 +28,8 @@
 
 ## 功能特性
 
+[3.0.0 Alpha 02](docs/3.0-alpha.md) 提供 Android 与网页互通的私聊码、好友申请和双人会话。使用步骤见[好友使用说明](docs/FRIENDS.md)。
+
 [3.0.0 Alpha 01](docs/3.0-alpha.md) 增加双栏网页版、移动抽屉、深浅色切换、Android 通话页、指定成员通话和按当前身份查询的通话记录。
 
 [2.1.1 预览版说明](docs/2.1.md)涵盖新版会话列表、快捷回复、文字转发、消息恢复和后台提醒。
@@ -40,7 +42,7 @@
 
 ### 房间与消息
 
-- 公共大厅与口令保护的私人房间，单房间最多 8 人。
+- 公共大厅、凭口令进入的私人群聊和双方确认的双人私聊。多人通话目前最多 8 人。
 - 支持文字、图片、语音、视频与普通文件消息。
 - 创建房间时可指定 3–24 位字母、数字或连字符的自定义房号。
 - 消息发送采用本地 Outbox，支持离线草稿、自动重试、取消与重发。
@@ -50,7 +52,8 @@
 
 ### 好友
 
-- 好友码以 `QLF1.` 开头，包含好友房号与口令，可通过复制、粘贴或系统分享添加好友。
+- 在「联系人」复制以 `QLD1.` 开头的私聊码。交换私聊码并确认申请后，每对好友拥有独立的会话和消息记录。
+- 旧版共享码以 `QLF1.` 开头，包含好友房号与口令，可通过复制、粘贴或系统分享添加好友。
 - 登录账号或同一会话重复获取好友码时复用同一个好友房。
 - Android 支持好友备注与资料。持有同一好友码的多人可以进入同一会话，分享前请确认接收者。
 
@@ -71,6 +74,8 @@
 ## 界面预览
 
 以下为网页版使用模拟会话数据的截图。
+
+![联系人与私聊码](docs/screenshots/contacts.png)
 
 ![桌面会话](docs/screenshots/workspace.png)
 
@@ -249,10 +254,13 @@ pnpm exec wrangler d1 migrations apply chat --remote
 | `0001_initial.sql` | 房间、匿名会话、消息、上传、通话与限流表 |
 | `0002_accounts_friend_custom.sql` | 账号表、会话/房间归属字段、好友码与自定义房号 |
 | `0003_call_history.sql` | 为当前身份参与的通话记录建立排序索引 |
+| `0004_direct_contacts.sql` | 新增私聊标记、联系人和双人关系表，必须在升级 Worker 前应用 |
 
 ## 部署
 
 ### 后端
+
+Alpha 02 依赖迁移 `0004_direct_contacts.sql`。现有发布工作流不会自动迁移 D1，请先在目标数据库核实已应用此迁移，再更新 Worker。
 
 1. 创建 D1 数据库与私有 R2 存储桶，将真实的 `database_id` 写入 `wrangler.jsonc` 或自定义部署配置。
 2. 配置 Worker secrets：
@@ -294,7 +302,10 @@ pnpm exec wrangler deploy
 | `POST` | `/api/auth/password` | 修改密码 |
 | `GET` | `/api/calls` | 当前会话身份近七天参与的通话，最多 50 条 |
 | `POST` | `/api/rooms` | 创建私人房间 |
-| `POST` | `/api/friend-code` | 获取或复用好友码 |
+| `POST` | `/api/contacts/open` | 创建或读取当前身份的私聊码及好友、申请列表 |
+| `POST` | `/api/contacts/request` | 使用私聊码提交申请 |
+| `POST` | `/api/contacts/accept`、`decline`、`cancel` | 接收方同意或拒绝，发送方撤回 |
+| `POST` | `/api/friend-code` | 获取或复用旧版共享码 |
 | `POST` | `/api/r/{room}/join` | 凭口令加入房间 |
 | `GET` | `/api/r/{room}/state` | 获取房间状态与成员 |
 | `GET` | `/api/r/{room}/history` | 分页获取历史消息 |
