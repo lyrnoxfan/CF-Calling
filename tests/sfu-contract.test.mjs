@@ -10,8 +10,9 @@ const {CallService}=await import(moduleURL(js('src/sfu.ts').replace("'./shared'"
 const {capability}=await import(sharedURL);
 function fixture(){
  const store=new Map(),requests=[],sessions=new Map(),errors=[];let counter=0,trackStatus='active',nextFailure=null;
- const env={APP_SECRET:'x'.repeat(64),SFU_APP_ID:'fake-app',SFU_APP_SECRET:'fake-secret',SFU_DIAGNOSTICS:'true',DB:{prepare(){return {bind(){return this},async run(){return {success:true}}}}},GUARD:{idFromName:x=>x,get:()=>({fetch:async()=>new Response('{}')})}};
- const state={storage:{get:async key=>structuredClone(store.get(key)),put:async(key,value)=>store.set(key,structuredClone(value)),setAlarm:async()=>{}},getWebSockets:()=>[{deserializeAttachment:()=>({sid:'bob'})}]};
+ const env={APP_SECRET:'x'.repeat(64),SFU_APP_ID:'fake-app',SFU_APP_SECRET:'fake-secret',SFU_DIAGNOSTICS:'true',DB:{prepare(sql){return {sql,args:[],bind(...args){this.args=args;return this},async run(){return {success:true}}}},async batch(stmts){for(const st of stmts)await st.run();return stmts.map(()=>({success:true}))}},GUARD:{idFromName:x=>x,get:()=>({fetch:async()=>new Response('{}')})}};
+ let alarm=null;
+ const state={storage:{get:async key=>structuredClone(store.get(key)),put:async(key,value)=>store.set(key,structuredClone(value)),getAlarm:async()=>alarm,setAlarm:async value=>{alarm=value;}},getWebSockets:()=>[{deserializeAttachment:()=>({sid:'bob'})}]};
  const service=new CallService(state,env,()=>{}),alice={id:'alice',nickname:'甲',expires:Date.now()+100000},bob={id:'bob',nickname:'乙',expires:Date.now()+100000},other={id:'outsider',nickname:'丙',expires:Date.now()+100000};
  async function fetch(url,options){
   const u=new URL(url),path=u.pathname.replace('/v1/apps/fake-app',''),body=options.body?JSON.parse(options.body):undefined;requests.push({path,method:options.method,body});
