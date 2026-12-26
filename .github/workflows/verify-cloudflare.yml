@@ -1,0 +1,40 @@
+name: Verify Cloudflare endpoints
+
+on:
+  workflow_run:
+    workflows: [Deploy Cloudflare Worker]
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/verify-cloudflare.yml']
+
+permissions: {}
+
+jobs:
+  verify:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [chat.lyrnox.com, blue-room-test.lyrnox.workers.dev]
+    steps:
+      - name: Verify homepage, client modules and session protection
+        env:
+          HOST: ${{ matrix.host }}
+        run: |
+          set -euo pipefail
+          for path in / /app.js /contacts.js /workspace.css /api/session; do
+            status=$(curl -sS --max-time 12 --retry 2 -o response -w "%{http_code}" "https://$HOST$path")
+            echo "$HOST$path returned $status"
+            case "$path" in
+              /api/session) test "$status" = 401 ;;
+              /) test "$status" = 200 && grep -q 'id="contactsTab"' response || exit 1 ;;
+              *) test "$status" = 200
+                 test -s response
+                 if grep -qi '<!doctype html' response; then exit 1; fi ;;
+            esac
+          done
