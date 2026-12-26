@@ -425,6 +425,13 @@ test('viewport and composer changes follow the newest message only at the bottom
   });
   await pinned();
   await page.setViewportSize({width:1240,height:800});await pinned();
+  // A queued scroll from the previous layout may run before ResizeObserver.
+  await list.evaluate(el=>{
+    el.style.maxHeight=(el.clientHeight-120)+'px';
+    el.dispatchEvent(new Event('scroll'));
+  });
+  await pinned();
+  await list.evaluate(el=>el.style.removeProperty('max-height'));
   await page.setViewportSize({width:390,height:510});await pinned();
   await page.fill('#messageText','一\n二\n三\n四');await pinned();
   await list.evaluate(el=>{el.scrollTop=150});

@@ -23,10 +23,14 @@ function resetTyping(){for(const entry of typingPeers.values())clearTimeout(entr
 const clock=new Intl.DateTimeFormat('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false});
 const time=v=>clock.format(v);
 const size=v=>v>=1024**2?(v/1024**2).toFixed(1)+' MB':Math.ceil(v/1024)+' KB';
-let followLatest=true;
+let followLatest=true,pinnedWidth=0,pinnedHeight=0,pinnedContent=0;
+function rememberLayout(list){
+  pinnedWidth=list.clientWidth;pinnedHeight=list.clientHeight;pinnedContent=list.scrollHeight
+}
 function bottom(){
   const e=$('messages');
-  followLatest=true;e.scrollTop=e.scrollHeight;$('unread').hidden=true
+  followLatest=true;e.scrollTop=e.scrollHeight;$('unread').hidden=true;
+  rememberLayout(e)
 }
 function nearBottom(){const e=$('messages');return e.scrollHeight-e.scrollTop-e.clientHeight<100}
 let sessionId;
@@ -428,7 +432,14 @@ $('share').onclick=async()=>{$('roomMore').hidden=true;$('moreToggle').setAttrib
 $('older').onclick=()=>history();
 $('messages').onscroll=()=>{
   const list=$('messages');
+  // A queued scroll can see the new layout before ResizeObserver does.
+  // Keep the prior bottom anchor until the new dimensions have settled.
+  if(followLatest&&$('unread').hidden&&
+     (list.clientWidth!==pinnedWidth||list.clientHeight!==pinnedHeight||list.scrollHeight!==pinnedContent)){
+    bottom();return
+  }
   followLatest=list.scrollHeight-list.scrollTop-list.clientHeight<=2;
+  if(followLatest)rememberLayout(list);
   if(nearBottom())$('unread').hidden=true;
   if(list.scrollTop<30&&next)history()
 };
