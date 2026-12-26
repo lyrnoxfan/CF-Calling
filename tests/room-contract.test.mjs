@@ -93,3 +93,25 @@ test('private history requires a current grant; a missing room is still distinct
   assert.equal(await status(),200);
   db.exec('UPDATE room_sessions SET expires=0');assert.equal(await status(),403);
 });
+
+test('call history is limited to this session, last seven days and currently permitted names',async t=>{
+  const {request,id,db}=await fixture(t);
+  const at=Date.now();
+  db.prepare("INSERT INTO rooms(id,name,kind,created) VALUES('team','设计组','private',?)").run(at);
+  const add=(key,sid,joined,room='lobby')=>{
+    db.prepare("INSERT INTO calls(id,room_id,kind,owner,started,status) VALUES(?,?,'audio',?,?,'ended')").run(key,room,id,joined);
+    db.prepare("INSERT INTO call_participants VALUES(?,?,'不应返回',?,?)").run(key,sid,joined,joined+500);
+  };
+  add('other','other',at);add('old',id,at-8*86400000);add('a',id,at-2000);add('b',id,at-1000,'team');
+  const recent=async()=> (await (await request('/api/calls?session=other')).json()).calls;
+  const records=await recent();
+  assert.deepEqual(records.map(r=>r.id),['b','a']);
+  assert.equal(records[0].name,null);
+  assert.equal(records[1].name,'公共大厅');
+  assert.equal(records[1].leftAt-records[1].joined,500);
+  assert.ok(!JSON.stringify(records).includes('不应返回'));
+  db.prepare("INSERT INTO room_sessions VALUES('team',?,?)").run(id,at+60000);
+  assert.equal((await recent())[0].name,'设计组');
+  for(let i=0;i<52;i++)add('new'+i,id,at);
+  assert.equal((await recent()).length,50);
+});

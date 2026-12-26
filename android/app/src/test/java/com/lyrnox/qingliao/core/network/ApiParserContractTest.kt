@@ -18,6 +18,19 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class ApiParserContractTest {
+    @Test
+    fun callHistoryHandlesExpiredNamesAndOpenCalls() {
+        val data = JSONObject("""{"calls":[
+            {"id":"a","roomId":"123456789","name":null,"joined":1000,"leftAt":62000,"kind":"audio","outgoing":1},
+            {"id":"b","roomId":"lobby","name":"公共大厅","joined":1000,"leftAt":null,"kind":"video","outgoing":0}
+        ]}""")
+        val rows = parseCallRecords(data)
+        org.junit.Assert.assertEquals("私人会话 · 456789", rows[0].title)
+        org.junit.Assert.assertEquals("1分1秒", rows[0].duration)
+        org.junit.Assert.assertTrue(rows[0].outgoing && rows[1].video)
+        org.junit.Assert.assertEquals("尚未结束", rows[1].duration)
+    }
+
 
     private fun assertParseError(block: () -> Unit) {
         try {

@@ -90,7 +90,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.lyrnox.qingliao.QingliaoApplication
 import com.lyrnox.qingliao.core.AppContainer
@@ -102,6 +105,10 @@ import com.lyrnox.qingliao.core.ui.LoadingState
 import com.lyrnox.qingliao.core.ui.QingliaoIcons
 import com.lyrnox.qingliao.data.model.AuthState
 import com.lyrnox.qingliao.data.model.MediaRef
+import com.lyrnox.qingliao.feature.call.CallCenter
+import com.lyrnox.qingliao.feature.call.ChooseCallDialog
+import com.lyrnox.qingliao.feature.call.DialRequest
+import com.lyrnox.qingliao.feature.chat.ui.ChatIcons
 import com.lyrnox.qingliao.feature.call.CallOverlay
 import com.lyrnox.qingliao.feature.call.CallSession
 import com.lyrnox.qingliao.feature.call.CallUiState
@@ -279,7 +286,8 @@ private const val WIDE_BREAKPOINT_DP = 840
 
 private val HomeTab.label: String
     get() = when (this) {
-        HomeTab.CHATS -> "聊天"
+        HomeTab.CHATS -> "消息"
+        HomeTab.CALLS -> "通话"
         HomeTab.CONTACTS -> "联系人"
         HomeTab.SETTINGS -> "我的"
     }
@@ -287,11 +295,13 @@ private val HomeTab.label: String
 private val HomeTab.subtitle: String
     get() = when (this) {
         HomeTab.CHATS -> "会话与消息"
+        HomeTab.CALLS -> "语音与视频"
         HomeTab.CONTACTS -> "好友与好友码"
         HomeTab.SETTINGS -> "资料与设置"
     }
 
 private fun HomeTab.icon() = when (this) {
+    HomeTab.CALLS -> null
     HomeTab.CHATS -> QIconType.CHATS
     HomeTab.CONTACTS -> QIconType.CONTACTS
     HomeTab.SETTINGS -> QIconType.PROFILE
@@ -519,6 +529,7 @@ private fun HomeTabContent(
     selectedRoomId: String? = null,
 ) {
     when (tab) {
+        HomeTab.CALLS -> CallCenter(onOpenConversation)
         HomeTab.CHATS -> RepositoryChatsPane(onOpenConversation = onOpenConversation, selectedRoomId = selectedRoomId)
         HomeTab.CONTACTS -> ContactsPane(onOpenConversation = onOpenConversation)
         HomeTab.SETTINGS -> SettingsPane(onOpenConversation = onOpenConversation)
@@ -594,7 +605,8 @@ private fun AppTabIcon(tab: HomeTab, unreadTotal: Int) {
             }
         },
     ) {
-        QIcon(tab.icon(), size = 24.dp)
+        val icon = tab.icon()
+        if (icon != null) QIcon(icon, size = 24.dp) else Icon(ChatIcons.Phone, null, Modifier.size(24.dp))
     }
 }
 
@@ -790,13 +802,18 @@ private fun RepositoryChatPane(
     var localCallEgl by remember { mutableStateOf<EglBase.Context?>(null) }
     var remoteCallVideo by remember { mutableStateOf<RemoteCallVideo?>(null) }
     var pendingCall by remember { mutableStateOf<JSONObject?>(null) }
-    var pendingCallKind by remember { mutableStateOf("audio") }
-    var pendingCallId by remember { mutableStateOf<String?>(null) }
+    var pendingDial by remember { mutableStateOf<DialRequest?>(null) }
+    var choosing by remember { mutableStateOf<String?>(null) }
+    var existing by remember { mutableStateOf<JSONObject?>(null) }
+    var activeTitle by remember { mutableStateOf("") }
     val authState by container.authRepository.authState.collectAsStateWithLifecycle()
     val selfId = (authState as? AuthState.SignedIn)?.profile?.id.orEmpty()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
 
-    val beginCall: (String, String?) -> Unit = { callKind, existingCallId ->
-        val session = CallSession(context, container.api, roomId, selfId, callKind, callIdOrNull = existingCallId)
+    val beginCall: (DialRequest) -> Unit = { dial ->
+        activeTitle = dial.title
+        val session = CallSession(context, container.api, roomId, selfId, dial.kind,
+            callIdOrNull = dial.callId, targetId = dial.target)
         session.listener = object : CallSession.Listener {
             override fun onLocalVideo(track: VideoTrack?, eglContext: EglBase.Context?) {
                 localCallTrack = track
@@ -808,50 +825,48 @@ private fun RepositoryChatPane(
         }
         callSession = session
         pendingCall = null
-        pendingCallId = null
         session.start()
     }
     val callPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
-        if (grants.values.all { it }) beginCall(pendingCallKind, pendingCallId)
-        else Toast.makeText(context, "需要麦克风/摄像头权限才能通话", Toast.LENGTH_SHORT).show()
+        val dial = pendingDial
+        pendingDial = null
+        if (dial != null && grants.isNotEmpty() && grants.values.all { it }) beginCall(dial)
+        else Toast.makeText(context, "请允许本次通话所需的设备权限", Toast.LENGTH_SHORT).show()
     }
-    val requestCall: (String, String?) -> Unit = { callKind, existingCallId ->
-        scope.launch {
-            var kindToUse = callKind
-            var idToUse = existingCallId
-            if (idToUse == null) {
-                val existing = runCatching {
-                    container.api.callApi(roomId, "call-state", null, null).optJSONObject("call")
-                }.getOrNull()
-                if (existing != null && existing.optString("id").isNotEmpty()) {
-                    kindToUse = existing.optString("kind", callKind).ifBlank { callKind }
-                    idToUse = existing.optString("id")
-                }
-            }
-            pendingCallKind = kindToUse
-            pendingCallId = idToUse
-            val needed = if (kindToUse == "video") {
+    val requestCall: (DialRequest) -> Unit = { dial ->
+        choosing = null
+        if (pendingDial == null && callSession == null) {
+            val needed = if (dial.kind == "video") {
                 arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
             } else arrayOf(Manifest.permission.RECORD_AUDIO)
             val missing = needed.filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
-            if (missing.isEmpty()) beginCall(kindToUse, idToUse) else callPermissions.launch(missing.toTypedArray())
+            if (missing.isEmpty()) beginCall(dial) else {
+                pendingDial = dial
+                callPermissions.launch(missing.toTypedArray())
+            }
         }
     }
     val currentCall by rememberUpdatedState(callSession)
     DisposableEffect(Unit) { onDispose { currentCall?.stop() } }
 
-    LaunchedEffect(roomId, chatEpoch) {
-        while (isActive) {
-            if (callSession == null) {
+    LaunchedEffect(roomId, chatEpoch, lifecycle, callSession, pendingDial) {
+        if (callSession != null || pendingDial != null) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var interval = 3000L
+            while (isActive) {
                 try {
                     val call = container.api.callApi(roomId, "call-state", null, null).optJSONObject("call")
-                    if (call != null && call.optBoolean("invited") && !call.optBoolean("joined")) pendingCall = call
-                    else pendingCall = null
-                } catch (_: Throwable) {
-                    // 房间可能未启用通话或暂时离线，忽略轮询错误。
+                    if (!isActive) break
+                    existing = call
+                    pendingCall = call?.takeIf { it.optBoolean("invited") && !it.optBoolean("joined") }
+                    interval = 3000L
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    interval = (interval * 2).coerceAtMost(30000L)
                 }
+                delay(interval)
             }
-            delay(3000)
         }
     }
 
@@ -905,8 +920,8 @@ private fun RepositoryChatPane(
             cm?.setPrimaryClip(ClipData.newPlainText("轻聊房间", link))
             Toast.makeText(context, "房间链接已复制", Toast.LENGTH_SHORT).show()
         },
-        onVoiceCall = { requestCall("audio", null) },
-        onVideoCall = { requestCall("video", null) },
+        onVoiceCall = { choosing = "audio" },
+        onVideoCall = { choosing = "video" },
         recording = recording,
         recordSeconds = recordSeconds,
     )
@@ -940,17 +955,26 @@ private fun RepositoryChatPane(
     }
 
     val invite = pendingCall
-    if (invite != null && callSession == null) {
+    val choice = choosing
+    if (choice != null && invite == null && callSession == null && pendingDial == null) {
+        val chat by chatViewModel.state.collectAsStateWithLifecycle()
+        val title = chat.roomName.ifBlank { if (roomId == "lobby") "公共大厅" else "会话通话" }
+        ChooseCallDialog(choice, title, chat.members, selfId, existing, { choosing = null }, requestCall)
+    }
+    if (invite != null && callSession == null && pendingDial == null) {
+        val chat by chatViewModel.state.collectAsStateWithLifecycle()
         val inviteKind = invite.optString("kind", "audio")
+        val owner = invite.optString("owner")
+        val caller = chat.members.firstOrNull { it.id == owner }?.nickname ?: "在线成员"
         AlertDialog(
             onDismissRequest = {},
             title = { Text(if (inviteKind == "video") "视频通话邀请" else "语音通话邀请") },
-            text = { Text("房间里有新的通话邀请，是否接听？") },
+            text = { Text("$caller · #${owner.take(8)} 邀请你通话") },
             confirmButton = {
                 TextButton(onClick = {
                     val id = invite.optString("id")
                     pendingCall = null
-                    requestCall(inviteKind, id)
+                    requestCall(DialRequest(inviteKind, caller, callId = id))
                 }) { Text("接听") }
             },
             dismissButton = {
@@ -970,11 +994,12 @@ private fun RepositoryChatPane(
     if (activeCall != null) {
         ActiveCallOverlay(
             session = activeCall,
-            peerName = "通话中的房间",
+            peerName = activeTitle,
             localTrack = localCallTrack,
             localEgl = localCallEgl,
             remoteVideo = remoteCallVideo,
             onEnd = {
+                existing = null
                 activeCall.stop()
                 callSession = null
                 localCallTrack = null

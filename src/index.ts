@@ -94,6 +94,25 @@ export default {
    }
    const s=await session(req,env);
    if(p==='/api/session'&&req.method==='GET')return json(await sessionPayload(env,s));
+   if(p==='/api/calls'&&req.method==='GET'){
+     await rate(env,'history:calls:'+s.id,30);
+     // A participation record is not a grant. Never expose another session's participants,
+     // media credentials or a private room name after the room grant expires.
+     const at=now();
+     const rows=await env.DB.prepare(`
+       SELECT p.call_id AS id, c.room_id AS roomId, c.kind, p.joined,
+              COALESCE(p.left_at, c.ended) AS leftAt,
+              c.owner=p.session_id AS outgoing,
+              CASE WHEN r.kind='public' OR g.expires>? THEN r.name END AS name
+         FROM call_participants p
+         JOIN calls c ON c.id=p.call_id
+         JOIN rooms r ON r.id=c.room_id AND r.status='active'
+         LEFT JOIN room_sessions g ON g.room_id=c.room_id AND g.session_id=p.session_id
+        WHERE p.session_id=? AND p.joined>=?
+        ORDER BY p.joined DESC,p.call_id DESC LIMIT 50
+     `).bind(at,s.id,at-7*86400000).all();
+     return json({calls:rows.results})
+   }
    if(p==='/api/auth/me'&&req.method==='GET')return json(await sessionPayload(env,s));
    if(p==='/api/auth/password'&&req.method==='POST'){
      need(s.user_id,401,'请先登录账号');

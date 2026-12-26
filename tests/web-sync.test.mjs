@@ -279,3 +279,157 @@ test('recovery drains pending messages one request at a time and allows cancella
   await page.locator('.pending').first().waitFor({state:'detached'});
   assert.deepEqual(sent,['第一条','第三条']);
 });
+
+test('desktop workspace filters conversations, persists appearance, and rechecks access from history',async t=>{
+  const {page,requests}=await fixture(t,async(path,route)=>{
+    if(path==='/api/calls')await route.fulfill({json:{calls:[
+      {roomId:'123456',name:null,kind:'video',outgoing:1,joined:90000,leftAt:215000}
+    ]}});
+    else if(path==='/api/r/123456/state')await route.fulfill({status:403,json:{error:'请先加入'}});
+    else return false;
+    return true;
+  });
+  await page.setViewportSize({width:1220,height:760});
+  await page.fill('#roomFilter','摄影');
+  assert.equal(await page.isVisible('#emptyFilter'),true);
+  await page.fill('#roomFilter','大厅');
+  assert.equal(await page.isVisible('#lobby'),true);
+  await page.click('#theme');
+  const theme=()=>page.locator('html').getAttribute('data-theme');
+  assert.equal(await theme(),'dark');
+  await page.reload();await page.locator('.connection.connected').waitFor({state:'attached'});
+  assert.equal(await theme(),'dark');
+  await page.click('#theme');assert.equal(await theme(),'light');
+  await page.click('#theme');assert.equal(await theme(),'dark');
+  await page.click('#callsTab');
+  await page.getByText('私人会话 · 123456').waitFor();
+  assert.match(await page.textContent('#callRows'),/2分5秒/);
+  await page.click('.call-filters [data-kind=audio]');
+  assert.equal(await page.textContent('#callRows'),'没有匹配的通话');
+  await page.click('.call-filters [data-kind=video]');
+  assert.equal(requests.filter(p=>p==='/api/calls').length,1);
+  await page.click('#callRows button');
+  await page.locator('#private[open]').waitFor();
+  assert.ok(requests.includes('/api/r/123456/state'));
+  assert.ok(!requests.includes('/api/r/123456/history'));
+  assert.equal(await page.textContent('#callRows'),'');
+});
+
+test('leaving the call log aborts pending loads and a refresh cannot restore old rows',async t=>{
+  const ready=Promise.withResolvers(),release=Promise.withResolvers();
+  let n=0;
+  const {page}=await fixture(t,async(path,route)=>{
+    if(path!=='/api/calls')return false;
+    const i=++n;
+    if(i===1){ready.resolve();await release.promise}
+    await route.fulfill({json:{calls:[{roomId:'lobby',name:'记录'+i,kind:'audio',joined:100,leftAt:200}]}});
+    return true;
+  });
+  await page.click('#menuToggle');await page.click('#callsTab');await ready.promise;
+  await page.click('#inboxTab');await page.click('#callsTab');
+  await page.getByText('记录2').waitFor();release.resolve();
+  await page.click('#refreshCalls');await page.getByText('记录3').waitFor();
+  assert.deepEqual(await page.locator('#callRows strong').allTextContents(),['记录3']);
+});
+
+test('dialing distinguishes namesakes, excludes self and requires an explicit group choice',async t=>{
+  const started=[];
+  const {page,sockets}=await fixture(t,async(path,route)=>{
+    if(!path.endsWith('/call-start'))return false;
+    started.push(route.request().postDataJSON());
+    await route.fulfill({status:503,json:{error:'通话不可用'+started.length}});return true;
+  });
+  sockets[0].send(JSON.stringify({type:'presence',count:3,livePeers:[],
+    members:['me','abcd1234','dcba4321'].map(id=>({id,nickname:'同学'}))}));
+  await page.click('#videoCall');
+  await page.locator('#dialPeople button').nth(1).waitFor();
+  assert.equal(await page.locator('#dialPeople button').count(),2);
+  assert.deepEqual(started,[]);
+  await page.locator('#dialPeople button').filter({hasText:'dcba4321'}).click();
+  await page.getByText('通话不可用1').waitFor();
+  await page.click('#audioCall');await page.click('#groupDial');
+  await page.getByText('通话不可用2').waitFor();
+  assert.deepEqual(started,[{kind:'video',target:'dcba4321'},{kind:'audio',target:null}]);
+});
+
+async function screenShareFixture(t){
+  const {page,sockets}=await fixture(t);
+  await page.setViewportSize({width:1100,height:760});
+  const ws=sockets[0],peer={peer:'peer-device',id:'other',nickname:'同事'};
+  const signals=[];
+  ws.onMessage(raw=>{
+    const signal=JSON.parse(raw);
+    if(signal.type!=='live')return;
+    signals.push(signal);
+    const respond=data=>ws.send(JSON.stringify({type:'live',key:signal.key,from:peer.peer,...data}));
+    if(signal.op==='invite')respond({op:'accept'});
+    if(signal.op==='offer')respond({op:'answer',sdp:'v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\n'});
+  });
+  ws.send(JSON.stringify({type:'ready',livePeer:'mine',liveLease:60000,liveRelay:false}));
+  ws.send(JSON.stringify({type:'presence',members:[peer],count:2,livePeers:[peer]}));
+  await page.evaluate(()=>{
+    navigator.mediaDevices.getDisplayMedia=options=>new Promise(resolve=>{
+      window.captureOptions=options;
+      window.grantCapture=()=>{
+        const canvas=document.createElement('canvas');
+        const stream=canvas.captureStream(5);
+        window.sharedTrack=stream.getVideoTracks()[0];
+        resolve(stream)
+      }
+    })
+  });
+  await page.click('#shareScreen');await page.click('#liveStart');
+  await page.locator('#liveCapture').waitFor();
+  assert.equal(await page.evaluate(()=>window.captureOptions),undefined);
+  await page.click('#liveCapture');
+  assert.deepEqual(await page.evaluate(()=>window.captureOptions),{video:true,audio:false});
+  return {page,signals}
+}
+
+test('cancelling before the screen picker returns releases the late track and sends no offer',async t=>{
+  const {page,signals}=await screenShareFixture(t);
+  await page.click('#liveCancel');await page.evaluate(()=>window.grantCapture());
+  await page.waitForFunction(()=>window.sharedTrack.readyState==='ended');
+  assert.deepEqual(signals.map(s=>s.op),['invite','end']);
+  assert.equal(await page.isVisible('#liveDialog'),false);
+});
+
+test('zero ICE candidates on both sides explains the failure and releases the screen',async t=>{
+  const {page}=await screenShareFixture(t);
+  await page.evaluate(()=>{
+    window.RTCPeerConnection=class {
+      iceGatheringState='complete';
+      addTransceiver(){}
+      async createOffer(){return {type:'offer',sdp:'v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\n'}}
+      async setLocalDescription(d){this.localDescription=d}
+      async setRemoteDescription(d){this.remoteDescription=d}
+      close(){window.closedPeer=true}
+    };
+    window.grantCapture()
+  });
+  await page.getByText(/没有可用的直连地址/).waitFor();
+  assert.ok(await page.evaluate(()=>window.closedPeer&&window.sharedTrack.readyState==='ended'));
+  assert.equal(await page.isVisible('#liveStart'),true);
+});
+
+test('viewport and composer changes follow the newest message only at the bottom',async t=>{
+  const {page}=await fixture(t,async(path,route)=>{
+    if(!path.endsWith('/history'))return false;
+    const messages=Array.from({length:18},(_,i)=>({...message(String(i),'周末集合时间和目的地安排'.repeat(4)),created:100+i}));
+    await route.fulfill({json:{messages,next:null}});return true;
+  });
+  const list=page.locator('#messages');
+  const pinned=()=>page.waitForFunction(()=>{
+    const el=document.querySelector('#messages');
+    return el.scrollHeight>el.clientHeight&&el.scrollHeight-el.scrollTop-el.clientHeight<=2;
+  });
+  await pinned();
+  await page.setViewportSize({width:1240,height:800});await pinned();
+  await page.setViewportSize({width:390,height:510});await pinned();
+  await page.fill('#messageText','一\n二\n三\n四');await pinned();
+  await list.evaluate(el=>{el.scrollTop=150});
+  await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
+  await page.setViewportSize({width:390,height:680});
+  await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
+  assert.ok(await list.evaluate(el=>el.scrollTop<300&&el.scrollHeight-el.clientHeight-el.scrollTop>600));
+});

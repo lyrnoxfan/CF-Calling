@@ -73,6 +73,44 @@ class ComposeUiTest {
         composeRule.onNodeWithText("开始 22:00").assertDoesNotExist()
     }
 
+    @Test
+    fun dialingSameNameMemberUsesOnlyTheirSession() {
+        var chosen: com.lyrnox.qingliao.feature.call.DialRequest? = null
+        val people = listOf("self", "s001", "s002").map {
+            com.lyrnox.qingliao.feature.chat.ChatMember(it, "同名")
+        }
+        composeRule.setContent {
+            QingliaoTheme(darkTheme = false) {
+                com.lyrnox.qingliao.feature.call.ChooseCallDialog(
+                    "audio", "项目组", people, "self", null, {},
+                ) { chosen = it }
+            }
+        }
+        composeRule.onNodeWithText("#self").assertDoesNotExist()
+        composeRule.onNodeWithText("#s002").performClick()
+        assertEquals("s002", chosen?.target)
+        assertEquals("audio", chosen?.kind)
+    }
+
+    @Test
+    fun existingVideoNeedsExplicitConsentEvenWhenAudioWasSelected() {
+        var chosen: com.lyrnox.qingliao.feature.call.DialRequest? = null
+        val existing = org.json.JSONObject().put("id", "call42").put("kind", "video")
+        composeRule.setContent {
+            QingliaoTheme(darkTheme = true) {
+                com.lyrnox.qingliao.feature.call.ChooseCallDialog(
+                    "audio", "项目组", emptyList(), "self", existing, {},
+                ) { chosen = it }
+            }
+        }
+        composeRule.onNodeWithText("多人通话").assertDoesNotExist()
+        composeRule.onNodeWithText("将使用摄像头和麦克风").assertIsDisplayed()
+        assertEquals(null, chosen)
+        composeRule.onNodeWithText("加入视频通话").performClick()
+        assertEquals("call42", chosen?.callId)
+        assertEquals("video", chosen?.kind)
+    }
+
     private fun sampleState(): HomeUiState {
         val lobby = Conversation(
             roomId = "lobby", name = "公共大厅", kind = "lobby",

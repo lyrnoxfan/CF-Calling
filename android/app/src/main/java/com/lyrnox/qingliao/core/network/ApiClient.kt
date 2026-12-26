@@ -353,6 +353,8 @@ class ApiClient(
         )
     }
 
+    override suspend fun recentCalls() = parseCallRecords(executeJson("GET", "/api/calls"))
+
     override suspend fun callApi(roomId: String, op: String, body: JSONObject?, cap: String?): JSONObject {
         if (!op.startsWith("call-")) throw ApiException(0, "通话操作无效", ApiErrorKind.BAD_REQUEST)
         val headers = if (cap.isNullOrBlank()) emptyMap() else mapOf("x-call-cap" to cap)

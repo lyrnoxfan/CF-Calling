@@ -5,7 +5,7 @@
 - 最低系统：Android 8.0（API 26）
 - 目标 SDK：35
 - 包名：`com.lyrnox.qingliao`
-- 当前版本：2.1.1（versionCode 211）
+- 当前版本：[3.0.0-alpha01](../docs/3.0-alpha.md)（versionCode 300）
 
 ## 构建
 

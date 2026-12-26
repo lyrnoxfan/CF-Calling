@@ -8,7 +8,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {chromium} from 'playwright';
 
-const base='http://localhost:8791', relay=process.env.TEST_LIVE_RELAY==='1', desktop=process.env.TEST_LIVE_DESKTOP==='1';
+const port=process.env.TEST_LIVE_PORT||'8791';
+const base='http://localhost:'+port, relay=process.env.TEST_LIVE_RELAY==='1', desktop=process.env.TEST_LIVE_DESKTOP==='1';
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const wrangler='node_modules/wrangler/bin/wrangler.js';
 let temp,app,turn,browser,pa,pb,pc,rid;
@@ -27,7 +28,7 @@ before(async()=>{
  const persist=join(temp,'state');execFileSync(process.execPath,[wrangler,'d1','migrations','apply','chat','--local','--persist-to',persist],{stdio:'pipe'});
  if(relay){const turnSecret=randomBytes(32).toString('hex');turn=spawn('turnserver',['-n','--no-cli','--no-tls','--no-dtls','--no-tcp-relay','--listening-ip=127.0.0.1','--relay-ip=127.0.0.1','--listening-port=3479','--min-port=55000','--max-port=55100','--realm=local.test','--use-auth-secret',`--static-auth-secret=${turnSecret}`,'--allow-loopback-peers','--no-multicast-peers','--relay-threads=1','--pidfile='+join(temp,'turn.pid'),'--log-file='+join(temp,'turn.log')],{stdio:'ignore'});
  for(const v of ['LIVE_RELAY_ENABLED:true','LIVE_TURN_URL:turn:127.0.0.1:3479?transport=udp',`LIVE_TURN_SECRET:${turnSecret}`])cfg.push(...opt(v));}
- app=spawn(process.execPath,[wrangler,'dev','--port','8791','--persist-to',persist,...cfg],{stdio:['ignore','pipe','pipe']});let logs='';app.stdout.on('data',d=>logs+=d);app.stderr.on('data',d=>logs+=d);
+ app=spawn(process.execPath,[wrangler,'dev','--port',port,'--persist-to',persist,...cfg],{stdio:['ignore','pipe','pipe']});let logs='';app.stdout.on('data',d=>logs+=d);app.stderr.on('data',d=>logs+=d);
  let up=false;for(let i=0;i<60;i++){try{if((await fetch(base)).ok){up=true;break}}catch{}await wait(500)}assert.ok(up,logs);
  browser=await chromium.launch({headless:!desktop,args:['--no-sandbox','--no-proxy-server','--allow-loopback-in-peer-connection','--disable-gpu','--disable-features=WebRTCPipeWireCapturer','--auto-select-tab-capture-source-by-title=Live QA source']});
  [pa,pb,pc]=await Promise.all(Array.from({length:3},async()=>{
@@ -44,7 +45,11 @@ before(async()=>{
 after(async()=>{await browser?.close();app?.kill('SIGTERM');turn?.kill('SIGTERM');if(app&&app.exitCode===null)await new Promise(r=>app.once('exit',r));if(temp)rmSync(temp,{recursive:true,force:true});assert.deepEqual(errors,[])});
 
 afterEach(async t=>{
- if(t.error)for(const p of [pa,pb])if(p)console.error('Live diagnostic',await p.evaluate(()=>({status:document.querySelector('#liveStatus')?.textContent, connections: window.livePCs.map(p=>p.connectionState)})).catch(()=>null));
+ if(t.error)for(const p of [pa,pb])if(p)console.error('Live diagnostic',await p.evaluate(()=>({status:document.querySelector('#liveStatus')?.textContent, connections: window.livePCs.map(p=>({
+   state:p.connectionState,gather:p.iceGatheringState,signal:p.signalingState,
+   local:(p.localDescription?.sdp.match(/^a=candidate:/gm)||[]).length,
+   remote:(p.remoteDescription?.sdp.match(/^a=candidate:/gm)||[]).length
+  }))})).catch(()=>null));
  for(const p of [pa,pb])if(p)await close(p).catch(()=>{});
 });
 
@@ -136,4 +141,39 @@ for(const mode of ['direct','relay'])test(`${mode}: real desktop screen-capture 
  await openTool(pa,'#liveScreenMenu');await pa.locator('#liveMode').selectOption(mode);await openSession(pa);await pa.bringToFront();await pa.locator('#liveCapture').click();
  await pb.waitForFunction(()=>{const v=document.getElementById('liveVideo');return v.videoWidth>0&&v.currentTime>0});
  await pa.locator('#liveCancel').click();await dialogStatus(pb,'已拒绝或结束');assert.equal(await pb.locator('#liveVideo').isVisible(),false);await close(pb);await page.close();
+});
+
+test('desktop shortcut shares a simulated screen over WebRTC and stops the source track', {timeout:45000}, async()=>{
+ // Only the OS picker is substituted. Both peers use real browser tracks, codecs and ICE.
+ await pa.evaluate(()=>{
+  const devices=navigator.mediaDevices, original=devices.getDisplayMedia;
+  devices.getDisplayMedia=async options=>{
+   window.pickerOptions=options;
+   const canvas=document.createElement('canvas');
+   canvas.width=320;canvas.height=180;
+   const ctx=canvas.getContext('2d');
+   let frame=0;
+   const timer=setInterval(()=>{
+    ctx.fillStyle=frame++%2?'#187c64':'#126a51';
+    ctx.fillRect(0,0,320,180);
+   },100);
+   const stream=canvas.captureStream(10);
+   window.sharedTrack=stream.getVideoTracks()[0];
+   window.cleanCapture=()=>{clearInterval(timer);window.sharedTrack.stop()};
+   return stream;
+  };
+  window.restorePicker=()=>{devices.getDisplayMedia=original;window.cleanCapture?.()};
+ });
+ try{
+  await pa.click('#shareScreen');await pa.locator('#livePeer option').first().waitFor({state:'attached'});
+  await pa.selectOption('#liveMode','direct');await openSession(pa);
+  await pa.locator('#liveCapture').waitFor();
+  assert.equal(await pa.evaluate(()=>window.pickerOptions),undefined);
+  await pa.click('#liveCapture');
+  await pb.waitForFunction(()=>{const v=document.querySelector('#liveVideo');return v.videoWidth>0&&v.currentTime>0});
+  assert.deepEqual(await pa.evaluate(()=>window.pickerOptions),{video:true,audio:false});
+  await pa.click('#liveCancel');await dialogStatus(pb,'已拒绝或结束');
+  assert.equal(await pa.evaluate(()=>window.sharedTrack.readyState),'ended');
+  assert.equal(await pb.isVisible('#liveVideo'),false);
+ }finally{await pa.evaluate(()=>window.restorePicker())}
 });

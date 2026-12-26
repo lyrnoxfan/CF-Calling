@@ -36,7 +36,7 @@ sealed interface AppRoute {
     data class Media(val ref: MediaRef) : AppRoute
 }
 
-enum class HomeTab { CHATS, CONTACTS, SETTINGS }
+enum class HomeTab { CHATS, CONTACTS, CALLS, SETTINGS }
 
 /** 启动迁移阶段（供 AppShell 展示启动页/阻断页）。 */
 enum class BootState { LOADING, READY, DEGRADED, FAILED }

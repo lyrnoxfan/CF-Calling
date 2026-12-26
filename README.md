@@ -1,13 +1,13 @@
 # 轻聊 Qingliao
 
-[![Android](https://img.shields.io/badge/Android-2.1.1_preview-3DDC84?logo=android&logoColor=white)](docs/2.1.md)
+[![Android](https://img.shields.io/badge/Android-3.0.0--alpha01-3DDC84?logo=android&logoColor=white)](docs/3.0-alpha.md)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0.21-7F52FF?logo=kotlin&logoColor=white)](android/)
 [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?logo=cloudflare&logoColor=white)](src/)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 轻聊（Qingliao）是一款支持匿名与账号两种使用方式的即时通讯应用，提供原生 Android 客户端、移动端优先的网页版，以及基于 Cloudflare Workers 的后端服务。
 
-用户无需注册即可输入昵称进入公共大厅或私人房间，也可以注册账号以在设备间保留好友关系与房间权限。项目采用单一仓库维护客户端、服务端与部署配置。
+用户无需注册即可输入昵称进入公共大厅或私人房间，Android 端还支持注册账号。联系人和备注保存在本机。项目采用单一仓库维护客户端、服务端与部署配置。
 
 > **说明**：轻聊不提供端到端加密（E2EE）。聊天内容与媒体由服务端处理和保存；昵称可以重复，不能作为身份证明。
 
@@ -27,6 +27,8 @@
 - [贡献与许可](#贡献与许可)
 
 ## 功能特性
+
+[3.0.0 Alpha 01](docs/3.0-alpha.md) 增加双栏网页版、移动抽屉、深浅色切换、Android 通话页、指定成员通话和按当前身份查询的通话记录。
 
 [2.1.1 预览版说明](docs/2.1.md)涵盖新版会话列表、快捷回复、文字转发、消息恢复和后台提醒。
 
@@ -50,7 +52,7 @@
 
 - 好友码以 `QLF1.` 开头，包含好友房号与口令，可通过复制、粘贴或系统分享添加好友。
 - 登录账号或同一会话重复获取好友码时复用同一个好友房。
-- 支持好友备注、好友资料与独立好友会话。
+- Android 支持好友备注与资料。持有同一好友码的多人可以进入同一会话，分享前请确认接收者。
 
 ### 媒体与通话
 
@@ -58,7 +60,7 @@
 - 语音：应用内录音（AAC/M4A，最长 60 秒）与气泡内播放。
 - 视频与文件：视频内嵌播放，文件可保存至系统下载目录。
 - 音视频通话：基于 WebRTC 与 Cloudflare Realtime SFU，支持语音/视频通话、接听/拒绝、静音、摄像头开关与远端画面。
-- 实时协作：支持屏幕共享与大文件直传，优先 P2P，可按需启用 TURN 中继。
+- 网页实时协作支持屏幕共享与大文件直传，优先 P2P，可按需启用 TURN 中继。
 
 ### 客户端
 
@@ -68,9 +70,13 @@
 
 ## 界面预览
 
-| 聊天（浅色） | 聊天（深色） | 桌面端 |
+以下为网页版使用模拟会话数据的截图。
+
+![桌面会话](docs/screenshots/workspace.png)
+
+| 手机浅色 | 手机深色 | 通话记录 |
 | :---: | :---: | :---: |
-| ![浅色聊天](docs/screenshots/chat-light.png) | ![深色聊天](docs/screenshots/chat-dark.png) | ![桌面端聊天](docs/screenshots/chat-desktop.png) |
+| ![浅色聊天](docs/screenshots/workspace-light.png) | ![深色聊天](docs/screenshots/workspace-dark.png) | ![通话记录](docs/screenshots/workspace-calls.png) |
 
 ## 系统架构
 
@@ -109,7 +115,7 @@
 | R2 | 私有聊天媒体存储，下载使用短期签名票据 |
 | Durable Objects | 房间实时连接与广播、原子限流 |
 | Realtime SFU | 音视频通话媒体转发 |
-| WebRTC DataChannel | 大文件直传与屏幕共享信令通道 |
+| WebRTC DataChannel | 大文件直传。屏幕画面使用 WebRTC 视频轨道，信令通过 WebSocket 传输 |
 
 详细说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
@@ -242,6 +248,7 @@ pnpm exec wrangler d1 migrations apply chat --remote
 | --- | --- |
 | `0001_initial.sql` | 房间、匿名会话、消息、上传、通话与限流表 |
 | `0002_accounts_friend_custom.sql` | 账号表、会话/房间归属字段、好友码与自定义房号 |
+| `0003_call_history.sql` | 为当前身份参与的通话记录建立排序索引 |
 
 ## 部署
 
@@ -285,6 +292,7 @@ pnpm exec wrangler deploy
 | `POST` | `/api/auth/register` | 注册账号 |
 | `POST` | `/api/auth/login` | 账号密码登录 |
 | `POST` | `/api/auth/password` | 修改密码 |
+| `GET` | `/api/calls` | 当前会话身份近七天参与的通话，最多 50 条 |
 | `POST` | `/api/rooms` | 创建私人房间 |
 | `POST` | `/api/friend-code` | 获取或复用好友码 |
 | `POST` | `/api/r/{room}/join` | 凭口令加入房间 |
