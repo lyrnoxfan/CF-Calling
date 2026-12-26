@@ -1,6 +1,9 @@
 package com.lyrnox.qingliao.core
 
 import android.content.Context
+import com.lyrnox.qingliao.core.notification.MessageReminders
+import com.lyrnox.qingliao.data.model.AuthState
+import kotlinx.coroutines.launch
 import com.lyrnox.qingliao.core.network.AndroidNetworkMonitor
 import com.lyrnox.qingliao.core.network.ApiClient
 import com.lyrnox.qingliao.core.network.NetworkMonitor
@@ -27,7 +30,7 @@ import kotlinx.coroutines.SupervisorJob
 
 /**
  * 手工依赖注入容器（DATA-CONTRACT §6.6）。
- * 全进程单例：唯一 OkHttpClient / Room / Repository；由 QingliaoApplication 持有。
+ * 进程内共享网络客户端。双人私聊使用当前身份独立的内存数据库。
  */
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
@@ -36,6 +39,7 @@ class AppContainer(context: Context) {
     val credentialCipher: CredentialCipher = AndroidKeystoreCipher(appContext)
     val database: AppDatabase = AppDatabase.getInstance(appContext)
     val preferences: AppPreferences = AppPreferences(appContext, credentialCipher)
+    val reminders = MessageReminders(appContext, preferences)
     val networkMonitor: NetworkMonitor = AndroidNetworkMonitor(appContext)
     val api: QingliaoApi = ApiClient(
         context = appContext,
@@ -68,10 +72,22 @@ class AppContainer(context: Context) {
         authState = authRepository.authState,
         storageGate = storageGate,
         onSessionExpired = { authRepository.expireSession() },
+        onUnread = reminders::show,
+        clearReminder = reminders::clear,
     )
+
+    internal val directStore = DirectStore(appContext, this, appScope)
 
     init {
         preferences.migrateLegacyLocalAccountIfNeeded()
+        appScope.launch {
+            authRepository.authState.collect { state ->
+                directStore.discardIfChanged()
+                if (state is AuthState.SignedOut ||
+                    (state is AuthState.SignedIn && !reminders.enabled(state.profile.id))
+                ) reminders.disable()
+            }
+        }
         UserAvatar.update(preferences.avatarPath())
         MediaViewerDependencies.fileLoaderProvider = { mediaRepository.fileLoader }
     }

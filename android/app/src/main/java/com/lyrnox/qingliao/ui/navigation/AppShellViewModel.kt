@@ -36,7 +36,7 @@ sealed interface AppRoute {
     data class Media(val ref: MediaRef) : AppRoute
 }
 
-enum class HomeTab { CHATS, CONTACTS, SETTINGS }
+enum class HomeTab { CHATS, CONTACTS, CALLS, SETTINGS }
 
 /** 启动迁移阶段（供 AppShell 展示启动页/阻断页）。 */
 enum class BootState { LOADING, READY, DEGRADED, FAILED }
@@ -468,6 +468,7 @@ class AppShellViewModel(
      * 回到前台由 ChatRoute 的 onStart → ChatController.resume 触发缓存优先 + 重连。
      */
     fun onAppBackground() {
+        chatRepository?.setForeground(false)
         val roomId = _state.value.activeRoomId ?: return
         backgroundJob?.cancel()
         backgroundJob = viewModelScope.launch {
@@ -482,6 +483,14 @@ class AppShellViewModel(
     fun onAppForeground() {
         backgroundJob?.cancel()
         backgroundJob = null
+        val repo = chatRepository ?: return
+        repo.setForeground(true)
+        val room = _state.value.activeRoomId ?: return
+        if (_state.value.signedIn && repo.activeRoomId.value == room) {
+            viewModelScope.launch {
+                repo.markRead(room)
+            }
+        }
     }
 
     override fun onCleared() {

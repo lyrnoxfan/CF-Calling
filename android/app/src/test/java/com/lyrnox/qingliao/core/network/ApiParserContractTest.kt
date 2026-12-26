@@ -18,6 +18,37 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class ApiParserContractTest {
+    @Test
+    fun directBookUsesOnlyConfirmedPrivateIds() {
+        val uuid = "10361887-f911-4304-8c5c-cf24b45ece56"
+        val response = JSONObject("""{"code":"QLD1.$uuid","opened":"dm-$uuid","links":[
+            {"id":"one","nickname":"山","tag":"abcd","status":"received","roomId":"dm-$uuid"},
+            {"id":"two","nickname":"山","tag":"dcba","status":"friend","roomId":"dm-$uuid"}
+        ]}""")
+        val book = parseDirectBook(response)
+        assertEquals("dm-$uuid", book.opened)
+        assertNull(book.links[0].roomId)
+        assertEquals("dm-$uuid", book.links[1].roomId)
+        assertNull(parseDirectBook(response.put("opened", "lobby")).opened)
+        assertFalse("dm-test".isDirectRoom())
+        assertTrue(runCatching { parseDirectBook(response.put("code", "QLF1.$uuid")) }.isFailure)
+        response.put("code", "QLD1.$uuid").getJSONArray("links").getJSONObject(1).put("roomId", "lobby")
+        assertTrue(runCatching { parseDirectBook(response) }.isFailure)
+    }
+
+    @Test
+    fun callHistoryHandlesExpiredNamesAndOpenCalls() {
+        val data = JSONObject("""{"calls":[
+            {"id":"a","roomId":"123456789","name":null,"joined":1000,"leftAt":62000,"kind":"audio","outgoing":1},
+            {"id":"b","roomId":"lobby","name":"公共大厅","joined":1000,"leftAt":null,"kind":"video","outgoing":0}
+        ]}""")
+        val rows = parseCallRecords(data)
+        org.junit.Assert.assertEquals("私人会话 · 456789", rows[0].title)
+        org.junit.Assert.assertEquals("1分1秒", rows[0].duration)
+        org.junit.Assert.assertTrue(rows[0].outgoing && rows[1].video)
+        org.junit.Assert.assertEquals("尚未结束", rows[1].duration)
+    }
+
 
     private fun assertParseError(block: () -> Unit) {
         try {

@@ -108,3 +108,365 @@ test('transient state failure after disconnect retries without a manual reload',
   sockets[1].send(JSON.stringify({type:'message',message:message('new','重连成功')}));
   await page.getByText('重连成功',{exact:true}).waitFor();
 });
+
+async function joinPrivate(page){
+  await page.click('#moreToggle');await page.click('#joinRoomMore');
+  await page.fill('#joinRoomCode','1234567890');await page.fill('#joinRoomPassword','password');
+  await page.click('#joinRoomForm button[type=submit]');await page.getByText('历史-1234567890').waitFor();
+}
+
+test('failed sends survive room switches, retries reuse the same id, and echoes clear pending rows',async t=>{
+  const sends=[];
+  const {page,sockets}=await fixture(t,async(path,route)=>{
+    if(!path.endsWith('/send'))return false;
+    sends.push([path,route.request().postDataJSON()]);
+    await route.fulfill({status:400,json:{error:'重试测试'}});return true;
+  });
+  await page.getByText('历史-lobby').waitFor();
+  await page.fill('#messageText','未送达');await page.click('#send');
+  await page.getByText('重试测试',{exact:false}).waitFor();
+  await joinPrivate(page);
+  assert.equal(await page.locator('.pending').count(),0);
+  await page.click('#menuToggle');await page.click('#lobby');
+  await page.getByRole('button',{name:'重试',exact:true}).click();
+  await page.getByText('重试测试',{exact:false}).waitFor();
+  assert.equal(sends.length,2);assert.deepEqual(sends[0],sends[1]);
+  sockets.at(-1).send(JSON.stringify({type:'message',message:{...message('sent','未送达'),mine:true,client_id:sends[0][1].clientId}}));
+  await page.locator('[data-id="sent"]').waitFor();
+  assert.equal(await page.locator('.pending').count(),0);
+});
+
+test('quotes round trip as text and forwarding requires a separate target and confirmation',async t=>{
+  const sends=[];
+  const {page}=await fixture(t,async(path,route)=>{
+    if(!path.endsWith('/send'))return false;
+    const data=route.request().postDataJSON();
+    sends.push([path,data.text]);
+    await route.fulfill({json:{message:{...message('answer',data.text),mine:true}}});return true;
+  });
+  await page.getByText('历史-lobby').waitFor();
+  await joinPrivate(page);
+  await page.locator('.bubble').click({button:'right'});await page.click('#replyMessage');
+  await page.fill('#messageText','收到');await page.click('#send');
+  await page.locator('.quote-card').waitFor();
+  assert.equal(sends[0][1],'> 同学：历史-1234567890\n\n收到');
+  await page.locator('[data-id="1234567890"] .bubble').click({button:'right'});
+  await page.click('#forwardMessage');
+  assert.equal(await page.locator('#forwardRoom').inputValue(),'lobby');
+  assert.equal(sends.length,1);
+  await page.click('#confirmForward');await page.locator('#forwardDialog').waitFor({state:'hidden'});
+  assert.deepEqual(sends[1],['/api/r/lobby/send','历史-1234567890']);
+});
+
+test('offline sends resume on recovery and transient errors retry with the original id',async t=>{
+  const ids=[];
+  const {page}=await fixture(t,async(path,route)=>{
+    if(!path.endsWith('/send'))return false;
+    ids.push(route.request().postDataJSON().clientId);
+    if(ids.length===1)await route.fulfill({status:503,json:{error:'稍后重试'}});
+    else await route.fulfill({json:{message:{...message('recovered','离线测试'),mine:true}}});
+    return true;
+  });
+  await page.getByText('历史-lobby').waitFor();
+  await page.context().setOffline(true);
+  await page.fill('#messageText','离线测试');await page.click('#send');
+  await page.locator('.pending').waitFor();assert.equal(ids.length,0);
+  await page.context().setOffline(false);
+  await page.locator('[data-id="recovered"]').waitFor();
+  assert.equal(ids.length,2);assert.equal(ids[0],ids[1]);
+});
+
+test('quick reply preserves the current draft, sends nothing automatically and drops a deleted quote',async t=>{
+  const {page,sockets,requests}=await fixture(t);
+  await page.getByText('历史-lobby').waitFor();
+  await page.fill('#messageText','已有草稿');
+  await page.locator('.bubble').click({button:'right'});
+  await page.getByRole('menuitem',{name:'用 👍 回复'}).click();
+  assert.equal(await page.inputValue('#messageText'),'已有草稿👍');
+  assert.equal(await page.isVisible('#replyDraft'),true);
+  sockets[0].send(JSON.stringify({type:'deleted',id:'lobby'}));
+  await page.getByText('消息已删除').waitFor();
+  assert.equal(await page.isVisible('#replyDraft'),false);
+  assert.equal(await page.inputValue('#messageText'),'已有草稿👍');
+  assert.ok(!requests.some(p=>p.endsWith('/send')));
+});
+
+test('background alerts are opt-in, private and only shown once for new incoming messages',async t=>{
+  const {page,sockets}=await fixture(t);
+  await page.getByText('历史-lobby').waitFor();
+  await page.evaluate(()=>{
+    window.alerts=[];
+    window.Notification=class{
+      static permission='granted';
+      static async requestPermission(){return this.permission}
+      constructor(title,options){window.alerts.push({title,...options})}
+      close(){}
+    };
+    Object.defineProperty(document,'hidden',{configurable:true,value:true});
+  });
+  const send=(id,mine=false)=>sockets[0].send(JSON.stringify({type:'message',message:{...message(id,'不能预览'),mine}}));
+  send('disabled');
+  await page.locator('[data-id="disabled"]').waitFor();
+  await page.click('#moreToggle');await page.click('#backgroundAlerts');
+  await page.getByText('关闭后台提醒').waitFor({state:'attached'});
+  send('outgoing',true);send('peer');send('peer');send('end',true);
+  await page.locator('[data-id="end"]').waitFor({state:'attached'});
+  assert.deepEqual(await page.evaluate(()=>window.alerts),[{title:'轻聊',body:'收到新消息',tag:'qingliao-chat'}]);
+});
+
+async function returnFromLobby(page){
+  await page.click('#menuToggle');await page.click('#lobby');
+  await page.getByText('历史-lobby').waitFor();
+  assert.equal(await page.inputValue('#messageText'),'');
+  await page.click('#menuToggle');
+  const recent=page.locator('#recentList button');
+  assert.equal(await recent.count(),1);
+  assert.equal(await recent.locator('.room-badge').textContent(),'草稿');
+  assert.equal(await recent.evaluate(e=>e.scrollWidth<=e.clientWidth),true);
+  await recent.click();
+}
+
+test('recent navigation restores a quote only after checking the room history',async t=>{
+  const {page}=await fixture(t);
+  await joinPrivate(page);
+  await page.locator('.bubble').click({button:'right'});await page.click('#replyMessage');
+  await page.fill('#messageText','继续编辑');
+  await returnFromLobby(page);
+  await page.locator('#replyText').filter({hasText:'历史-1234567890'}).waitFor();
+  assert.equal(await page.inputValue('#messageText'),'继续编辑');
+  await page.click('#cancelReply');
+  assert.equal(await page.inputValue('#messageText'),'继续编辑');
+});
+
+test('returning to a room keeps the body but drops a quote deleted while away',async t=>{
+  let visits=0;
+  const {page}=await fixture(t,async(path,route)=>{
+    if(path!=='/api/r/1234567890/history'||++visits===1)return false;
+    await route.fulfill({json:{messages:[{...message('1234567890',null),deleted:1}],next:null}});
+    return true;
+  });
+  await joinPrivate(page);
+  await page.locator('.bubble').click({button:'right'});await page.click('#replyMessage');
+  await page.fill('#messageText','保留正文');
+  await returnFromLobby(page);
+  await page.getByText('消息已删除',{exact:true}).waitFor();
+  assert.equal(await page.inputValue('#messageText'),'保留正文');
+  assert.equal(await page.isVisible('#replyDraft'),false);
+  assert.equal(await page.textContent('#replyText'),'');
+});
+
+test('recovery drains pending messages one request at a time and allows cancellation',async t=>{
+  const sent=[],release=Promise.withResolvers(),started=Promise.withResolvers();
+  const {page}=await fixture(t,async(path,route)=>{
+    if(!path.endsWith('/send'))return false;
+    const data=route.request().postDataJSON();
+    sent.push(data.text);
+    if(sent.length===1){started.resolve();await release.promise}
+    await route.fulfill({json:{message:{...message(data.clientId,data.text),mine:true}}});
+    return true;
+  });
+  await page.getByText('历史-lobby').waitFor();
+  await page.context().setOffline(true);
+  for(const text of ['第一条','撤销这条','第三条']){
+    await page.fill('#messageText',text);await page.click('#send');
+  }
+  await page.context().setOffline(false);
+  await started.promise;
+  try{
+    await page.locator('.pending').filter({hasText:'撤销这条'}).getByText('移除').click();
+    assert.deepEqual(sent,['第一条']);
+  }finally{release.resolve()}
+  await page.locator('.pending').first().waitFor({state:'detached'});
+  assert.deepEqual(sent,['第一条','第三条']);
+});
+
+test('desktop workspace filters conversations, persists appearance, and rechecks access from history',async t=>{
+  const {page,requests}=await fixture(t,async(path,route)=>{
+    if(path==='/api/calls')await route.fulfill({json:{calls:[
+      {roomId:'123456',name:null,kind:'video',outgoing:1,joined:90000,leftAt:215000}
+    ]}});
+    else if(path==='/api/r/123456/state')await route.fulfill({status:403,json:{error:'请先加入'}});
+    else return false;
+    return true;
+  });
+  await page.setViewportSize({width:1220,height:760});
+  await page.fill('#roomFilter','摄影');
+  assert.equal(await page.isVisible('#emptyFilter'),true);
+  await page.fill('#roomFilter','大厅');
+  assert.equal(await page.isVisible('#lobby'),true);
+  await page.click('#theme');
+  const theme=()=>page.locator('html').getAttribute('data-theme');
+  assert.equal(await theme(),'dark');
+  await page.reload();await page.locator('.connection.connected').waitFor({state:'attached'});
+  assert.equal(await theme(),'dark');
+  await page.click('#theme');assert.equal(await theme(),'light');
+  await page.click('#theme');assert.equal(await theme(),'dark');
+  await page.click('#callsTab');
+  await page.getByText('私人会话 · 123456').waitFor();
+  assert.match(await page.textContent('#callRows'),/2分5秒/);
+  await page.click('.call-filters [data-kind=audio]');
+  assert.equal(await page.textContent('#callRows'),'没有匹配的通话');
+  await page.click('.call-filters [data-kind=video]');
+  assert.equal(requests.filter(p=>p==='/api/calls').length,1);
+  await page.click('#callRows button');
+  await page.locator('#private[open]').waitFor();
+  assert.ok(requests.includes('/api/r/123456/state'));
+  assert.ok(!requests.includes('/api/r/123456/history'));
+  assert.equal(await page.textContent('#callRows'),'');
+});
+
+test('leaving the call log aborts pending loads and a refresh cannot restore old rows',async t=>{
+  const ready=Promise.withResolvers(),release=Promise.withResolvers();
+  let n=0;
+  const {page}=await fixture(t,async(path,route)=>{
+    if(path!=='/api/calls')return false;
+    const i=++n;
+    if(i===1){ready.resolve();await release.promise}
+    await route.fulfill({json:{calls:[{roomId:'lobby',name:'记录'+i,kind:'audio',joined:100,leftAt:200}]}});
+    return true;
+  });
+  await page.click('#menuToggle');await page.click('#callsTab');await ready.promise;
+  await page.click('#inboxTab');await page.click('#callsTab');
+  await page.getByText('记录2').waitFor();release.resolve();
+  await page.click('#refreshCalls');await page.getByText('记录3').waitFor();
+  assert.deepEqual(await page.locator('#callRows strong').allTextContents(),['记录3']);
+});
+
+test('dialing distinguishes namesakes, excludes self and requires an explicit group choice',async t=>{
+  const started=[];
+  const {page,sockets}=await fixture(t,async(path,route)=>{
+    if(!path.endsWith('/call-start'))return false;
+    started.push(route.request().postDataJSON());
+    await route.fulfill({status:503,json:{error:'通话不可用'+started.length}});return true;
+  });
+  sockets[0].send(JSON.stringify({type:'presence',count:3,livePeers:[],
+    members:['me','abcd1234','dcba4321'].map(id=>({id,nickname:'同学'}))}));
+  await page.click('#videoCall');
+  await page.locator('#dialPeople button').nth(1).waitFor();
+  assert.equal(await page.locator('#dialPeople button').count(),2);
+  assert.deepEqual(started,[]);
+  await page.locator('#dialPeople button').filter({hasText:'dcba4321'}).click();
+  await page.getByText('通话不可用1').waitFor();
+  await page.click('#audioCall');await page.click('#groupDial');
+  await page.getByText('通话不可用2').waitFor();
+  assert.deepEqual(started,[{kind:'video',target:'dcba4321'},{kind:'audio',target:null}]);
+});
+
+async function screenShareFixture(t){
+  const {page,sockets}=await fixture(t);
+  await page.setViewportSize({width:1100,height:760});
+  const ws=sockets[0],peer={peer:'peer-device',id:'other',nickname:'同事'};
+  const signals=[];
+  ws.onMessage(raw=>{
+    const signal=JSON.parse(raw);
+    if(signal.type!=='live')return;
+    signals.push(signal);
+    const respond=data=>ws.send(JSON.stringify({type:'live',key:signal.key,from:peer.peer,...data}));
+    if(signal.op==='invite')respond({op:'accept'});
+    if(signal.op==='offer')respond({op:'answer',sdp:'v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\n'});
+  });
+  ws.send(JSON.stringify({type:'ready',livePeer:'mine',liveLease:60000,liveRelay:false}));
+  ws.send(JSON.stringify({type:'presence',members:[peer],count:2,livePeers:[peer]}));
+  await page.evaluate(()=>{
+    navigator.mediaDevices.getDisplayMedia=options=>new Promise(resolve=>{
+      window.captureOptions=options;
+      window.grantCapture=()=>{
+        const canvas=document.createElement('canvas');
+        const stream=canvas.captureStream(5);
+        window.sharedTrack=stream.getVideoTracks()[0];
+        resolve(stream)
+      }
+    })
+  });
+  await page.click('#shareScreen');await page.click('#liveStart');
+  await page.locator('#liveCapture').waitFor();
+  assert.equal(await page.evaluate(()=>window.captureOptions),undefined);
+  await page.click('#liveCapture');
+  assert.deepEqual(await page.evaluate(()=>window.captureOptions),{video:true,audio:false});
+  return {page,signals}
+}
+
+test('cancelling before the screen picker returns releases the late track and sends no offer',async t=>{
+  const {page,signals}=await screenShareFixture(t);
+  await page.click('#liveCancel');await page.evaluate(()=>window.grantCapture());
+  await page.waitForFunction(()=>window.sharedTrack.readyState==='ended');
+  assert.deepEqual(signals.map(s=>s.op),['invite','end']);
+  assert.equal(await page.isVisible('#liveDialog'),false);
+});
+
+test('zero ICE candidates on both sides explains the failure and releases the screen',async t=>{
+  const {page}=await screenShareFixture(t);
+  await page.evaluate(()=>{
+    window.RTCPeerConnection=class {
+      iceGatheringState='complete';
+      addTransceiver(){}
+      async createOffer(){return {type:'offer',sdp:'v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\n'}}
+      async setLocalDescription(d){this.localDescription=d}
+      async setRemoteDescription(d){this.remoteDescription=d}
+      close(){window.closedPeer=true}
+    };
+    window.grantCapture()
+  });
+  await page.getByText(/没有可用的直连地址/).waitFor();
+  assert.ok(await page.evaluate(()=>window.closedPeer&&window.sharedTrack.readyState==='ended'));
+  assert.equal(await page.isVisible('#liveStart'),true);
+});
+
+test('viewport and composer changes follow the newest message only at the bottom',async t=>{
+  const {page}=await fixture(t,async(path,route)=>{
+    if(!path.endsWith('/history'))return false;
+    const messages=Array.from({length:18},(_,i)=>({...message(String(i),'周末集合时间和目的地安排'.repeat(4)),created:100+i}));
+    await route.fulfill({json:{messages,next:null}});return true;
+  });
+  const list=page.locator('#messages');
+  const pinned=()=>page.waitForFunction(()=>{
+    const el=document.querySelector('#messages');
+    return el.scrollHeight>el.clientHeight&&el.scrollHeight-el.scrollTop-el.clientHeight<=2;
+  });
+  await pinned();
+  await page.setViewportSize({width:1240,height:800});await pinned();
+  await page.setViewportSize({width:390,height:510});await pinned();
+  await page.fill('#messageText','一\n二\n三\n四');await pinned();
+  await list.evaluate(el=>{el.scrollTop=150});
+  await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
+  await page.setViewportSize({width:390,height:680});
+  await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
+  assert.ok(await list.evaluate(el=>el.scrollTop<300&&el.scrollHeight-el.clientHeight-el.scrollTop>600));
+});
+
+test('expired contact access removes messages, pending input and personal codes before reauthentication',async t=>{
+  let loads=0;
+  const {page}=await fixture(t,async(path,route)=>{
+    if(path!=='/api/contacts/open')return false;
+    if(++loads===1)await route.fulfill({json:{code:'QLD1.test',links:[{nickname:'联系人一',status:'sent',tag:'private',id:'123'}]}});
+    else await route.fulfill({status:401,json:{error:'会话已过期'}});
+    return true;
+  });
+  await page.setViewportSize({width:1100,height:760});
+  await page.getByText('历史-lobby').waitFor();
+  await page.fill('#messageText','不能泄漏的草稿');
+  await page.click('#contactsTab');await page.getByText('联系人一').waitFor();
+  await page.click('#refreshContacts');await page.locator('#entry[open]').waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.isVisible('#entry'),true);
+  for(const id of ['#myDirectCode','#messageText'])assert.equal(await page.inputValue(id),'');
+  for(const id of ['#contactsList','#messageList','#recentList'])assert.equal(await page.textContent(id),'');
+});
+
+test('direct calls target the online peer and never fall back to group dialing',async t=>{
+  const started=[];
+  const {page,sockets}=await fixture(t,async(path,route)=>{
+    if(path.endsWith('/state'))await route.fulfill({json:{room:{name:'好友',kind:'private',direct:true},call:null}});
+    else if(path.endsWith('/call-start')){
+      started.push(route.request().postDataJSON());
+      await route.fulfill({status:503,json:{error:'暂不可用'}})
+    }else return false;
+    return true;
+  });
+  await page.click('#audioCall');await page.getByText('对方目前不在线').waitFor();
+  assert.equal(await page.isVisible('#dialDialog'),false);assert.deepEqual(started,[]);
+  sockets[0].send(JSON.stringify({type:'presence',members:[{id:'peer1',nickname:'好友'}],count:2,livePeers:[]}));
+  await page.getByText('2 人在线').waitFor();
+  await page.click('#videoCall');await page.getByText('暂不可用',{exact:true}).waitFor();
+  assert.deepEqual(started,[{kind:'video',target:'peer1'}])
+});

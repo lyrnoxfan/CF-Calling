@@ -60,6 +60,7 @@ fun ChatRoute(
     onVideoCall: () -> Unit = {},
     recording: Boolean = false,
     recordSeconds: Int = 0,
+    forwardDialog: (@Composable (ChatUiMessage, () -> Unit) -> Unit)? = null,
 ) {
     val runtimeState by viewModel.state.collectAsStateWithLifecycle()
     val effectiveRoomKind = if (runtimeState.roomId == "lobby") "lobby" else roomKind.ifBlank { "room" }
@@ -159,6 +160,7 @@ fun ChatRoute(
         onBack = onBack,
         modifier = modifier,
         jumpTarget = jumpTarget,
+        forwardDialog = forwardDialog,
         mediaContent = mediaContent,
     )
 }

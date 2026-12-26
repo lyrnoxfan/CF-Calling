@@ -25,10 +25,11 @@ class ChatConnectionMachineTest {
 
     private class FakeSocket : ChatSocket {
         var pingCount = 0
+        var canPing = true
         var typingCount = 0
         val closes = mutableListOf<Pair<Int, String>>()
-        override fun sendPing(): Boolean { pingCount++; return true }
-        override fun sendTyping(): Boolean { typingCount++; return true }
+        override fun sendPing(): Boolean { pingCount++; return canPing }
+        override fun sendTyping(): Boolean { typingCount++; return canPing }
         override fun close(code: Int, reason: String) { closes.add(code to reason) }
     }
 
@@ -108,6 +109,44 @@ class ChatConnectionMachineTest {
         state as ConnectionState.Reconnecting
         assertEquals(attempt, state.attempt)
         assertTrue("delay=${state.nextDelayMs}", state.nextDelayMs in minDelay..maxDelay)
+    }
+
+    @Test
+    fun failedPingStartsRecoveryBeforeHeartbeatTimeout() = runTest {
+        val api = FakeApi()
+        val m = ChatConnectionMachine(
+            api, FakeNetwork(), backgroundScope, FakeHost(),
+            pingIntervalMs = 1_000, heartbeatTimeoutMs = 10_000,
+            elapsedMs = { testScheduler.currentTime },
+        )
+        m.open("r1")
+        val (_, listener, socket) = api.sockets.single()
+        socket.canPing = false
+        listener.onEvent(socket, ChatSocketEvent.Ready)
+        runCurrent()
+        advanceTimeBy(1_001)
+        runCurrent()
+        assertEquals(1, socket.pingCount)
+        assertReconnecting(m.state.value, 1, 1000, 1200)
+    }
+
+    @Test
+    fun typingOnlyReachesTheRequestedConnectedRoom() = runTest {
+        val api = FakeApi()
+        val m = machine(api, FakeNetwork(), FakeHost(), backgroundScope)
+        m.open("r1")
+        val (_, listener, socket) = api.sockets.single()
+        m.sendTyping("r1")
+        listener.onEvent(socket, ChatSocketEvent.Ready)
+        runCurrent()
+        m.sendTyping("other")
+        m.sendTyping("r1")
+        runCurrent()
+        assertEquals(1, socket.typingCount)
+        m.close("r1")
+        m.sendTyping("r1")
+        runCurrent()
+        assertEquals(1, socket.typingCount)
     }
 
     @Test

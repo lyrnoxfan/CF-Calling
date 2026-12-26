@@ -75,25 +75,25 @@ fun chatPaletteFrom(scheme: ColorScheme): ChatPalette {
         topBar = scheme.surface,
         topBarContent = scheme.onSurface,
         topBarMuted = scheme.onSurfaceVariant,
-        incomingBubble = scheme.surfaceContainerHigh,
+        incomingBubble = if (dark) scheme.surfaceContainerHigh else scheme.surface,
         incomingText = scheme.onSurface,
         incomingMeta = scheme.onSurfaceVariant,
         incomingLink = scheme.primary,
         outgoingBubble = scheme.primary,
         outgoingText = scheme.onPrimary,
-        outgoingMeta = scheme.onPrimary.copy(alpha = 0.74f),
+        outgoingMeta = scheme.onPrimary.copy(alpha = 0.88f),
         outgoingLink = scheme.onPrimary,
         deletedBubble = scheme.surfaceVariant.copy(alpha = 0.62f),
         deletedText = scheme.onSurfaceVariant,
         systemPill = scheme.surfaceContainerHigh.copy(alpha = 0.92f),
         systemText = scheme.onSurfaceVariant,
         composer = scheme.surface,
-        composerField = scheme.surfaceContainerLow,
+        composerField = scheme.surfaceContainer,
         composerBorder = scheme.outlineVariant,
         composerBorderFocused = scheme.primary.copy(alpha = 0.65f),
         composerText = scheme.onSurface,
-        placeholder = scheme.onSurfaceVariant.copy(alpha = 0.78f),
-        wallpaperDoodle = scheme.onSurface,
+        placeholder = scheme.onSurfaceVariant,
+        wallpaperDoodle = scheme.primary,
         divider = scheme.outlineVariant.copy(alpha = 0.65f),
         connectedDot = scheme.primary,
         neutralDot = scheme.outline,
@@ -132,23 +132,23 @@ fun chatAuthorColor(key: String, isDark: Boolean): Color {
     val normalized = key.ifBlank { "匿名" }
     val hash = normalized.hashCode()
     val hue = ((hash and 0x7fffffff) % 360).toFloat()
-    val lightness = if (isDark) 0.68f else 0.38f
+    val lightness = if (isDark) 0.74f else 0.25f
     return Color.hsl(hue = hue, saturation = 0.46f, lightness = lightness)
 }
 
 /** 头像底色上保证对比度的前景色。 */
 fun chatOnAvatarColor(background: Color, palette: ChatPalette): Color =
-    if (background.luminance() > 0.5f) palette.avatarTextOnLight else palette.avatarTextOnDark
+    if (background.luminance() > 0.179f) palette.avatarTextOnLight else palette.avatarTextOnDark
 
 /** 依据气泡所在组位置计算非对称圆角（Telegram 式分组气泡）。 */
 fun chatBubbleShape(mine: Boolean, position: BubblePosition): RoundedCornerShape {
-    val big = 20.dp
-    val small = 6.dp
+    val big = 18.dp
+    val small = 5.dp
     return if (mine) {
         RoundedCornerShape(
             topStart = big,
             topEnd = if (position == BubblePosition.FIRST || position == BubblePosition.SINGLE) big else small,
-            bottomEnd = if (position == BubblePosition.LAST || position == BubblePosition.SINGLE) small else big,
+            bottomEnd = if (position == BubblePosition.LAST || position == BubblePosition.SINGLE) 3.dp else small,
             bottomStart = big,
         )
     } else {
@@ -156,7 +156,7 @@ fun chatBubbleShape(mine: Boolean, position: BubblePosition): RoundedCornerShape
             topStart = if (position == BubblePosition.FIRST || position == BubblePosition.SINGLE) big else small,
             topEnd = big,
             bottomEnd = big,
-            bottomStart = if (position == BubblePosition.LAST || position == BubblePosition.SINGLE) small else big,
+            bottomStart = if (position == BubblePosition.LAST || position == BubblePosition.SINGLE) 3.dp else small,
         )
     }
 }

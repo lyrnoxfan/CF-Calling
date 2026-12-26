@@ -60,7 +60,7 @@ import java.util.Locale
  * 只通过 ContactsViewModel 的 Intent 改数据；跨栏导航通过 onOpenConversation 上抛。
  */
 @Composable
-fun ContactsPane(onOpenConversation: (String) -> Unit) {
+internal fun SharedContactsPane(onOpenConversation: (String) -> Unit) {
     val context = LocalContext.current
     val container = (context.applicationContext as QingliaoApplication).container
     val vm: ContactsViewModel = viewModel(factory = ContactsViewModel.factory(container.chatRepository))

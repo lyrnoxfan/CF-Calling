@@ -26,13 +26,13 @@ export class LiveTools {
  status(text){el('liveStatus').textContent=text}
  ready(v){this.own=v.livePeer;this.relay=v.liveRelay;clearTimeout(this.lease);const lease=()=>{const left=this.leaseEnd-performance.now();if(left<=0)this.reset();else this.lease=setTimeout(lease,Math.min(left,2147483647))};this.leaseEnd=performance.now()+v.liveLease;lease();this.draw()}
  presence(peers,ownSid){this.peers=(peers||[]).filter(p=>p.id!==ownSid);if(this.active&&!this.peers.some(p=>p.peer===this.active.to))this.stop('对方已断开',false);this.draw()}
- open(kind){el('roomMore').hidden=true;el('moreToggle').setAttribute('aria-expanded','false');if(!this.active){this.kind=kind;this.status(this.own?'双方需要同时在线。':'等待房间连接。')}if(!el('liveDialog').open)el('liveDialog').showModal();this.draw()}
+ open(kind){el('roomMore').hidden=true;el('moreToggle').setAttribute('aria-expanded','false');if(!this.active){this.kind=kind;this.status(this.own?'双方需要同时在线。':'等待会话连接。')}if(!el('liveDialog').open)el('liveDialog').showModal();this.draw()}
  draw(){const s=this.active,kind=s?.kind||this.kind, setup=!s;el('liveTitle').textContent=kind==='screen'?'屏幕共享':'大文件直传';el('liveSetup').hidden=!setup;el('liveFileLabel').hidden=kind!=='file';el('liveStart').disabled=!this.own||!this.peers.length;el('liveAccept').hidden=s?.phase!=='incoming';el('liveSave').hidden=s?.phase!=='save';el('liveCancel').textContent=s?'结束':'关闭';el('liveRelayOption').disabled=!this.relay;if(!this.relay)el('liveMode').value='direct';
  const list=el('livePeer'), current=list.value;list.replaceChildren();for(const p of this.peers){const item=document.createElement('option');item.value=p.peer;item.textContent=identityLabel(p.nickname,p.id)+' · '+p.peer.slice(0,6);list.append(item)}if(this.peers.some(p=>p.peer===current))list.value=current;
  }
  signal(s,op,extra={}){this.send({type:'live',to:s.to,key:s.key,op,...extra})}
  create(fields){const s={...fields,chain:Promise.resolve(),offset:0,ack:0};this.active=s;s.timer=setTimeout(()=>{if(this.active===s)this.stop('操作超时，请重新发起',true)},90_000);this.draw();return s}
- async start(){if(this.active||!this.own)return;const to=el('livePeer').value,kind=this.kind,mode=el('liveMode').value,file=el('liveFile').files[0];if(!this.peers.some(p=>p.peer===to))return;if(kind==='file'&&!file)throw Error('请先选文件');if(mode==='relay'&&!this.relay)throw Error('房间未启用中继');if(kind==='screen'&&!navigator.mediaDevices?.getDisplayMedia)throw Error('此浏览器不能共享屏幕，请使用桌面浏览器');
+ async start(){if(this.active||!this.own)return;const to=el('livePeer').value,kind=this.kind,mode=el('liveMode').value,file=el('liveFile').files[0];if(!this.peers.some(p=>p.peer===to))return;if(kind==='file'&&!file)throw Error('请先选文件');if(mode==='relay'&&!this.relay)throw Error('当前会话未启用中继');if(kind==='screen'&&!navigator.mediaDevices?.getDisplayMedia)throw Error('此浏览器不能共享屏幕，请使用桌面浏览器');
   const s=this.create({to,key:crypto.randomUUID(),kind,mode,file,direction:'send',phase:'waiting'});this.status('等待对方接受 · '+route(mode));this.signal(s,'invite',{kind,mode});
  }
  async accept(){const s=this.active;if(s?.phase!=='incoming')return;if(s.kind==='file'&&!window.showSaveFilePicker)throw Error('此浏览器无法流式保存文件，请改用桌面版 Chrome 或 Edge');s.phase='negotiating';this.draw();this.status('正在连接 · '+route(s.mode));this.signal(s,'accept')}
@@ -47,9 +47,14 @@ export class LiveTools {
    s.phase='negotiating';await this.offer(s);return;
   }
   if(op==='offer'&&s.phase==='negotiating'&&s.direction==='receive'){
-   checkSdp(s,v.sdp);s.phase='answering';const pc=await this.connect(s);if(!pc)return;await pc.setRemoteDescription({type:'offer',sdp:v.sdp});await pc.setLocalDescription(await pc.createAnswer());await this.gather(pc);if(this.active===s){checkSdp(s,pc.localDescription.sdp);this.signal(s,'answer',{sdp:pc.localDescription.sdp})};return;
+   checkSdp(s,v.sdp);s.phase='answering';const pc=await this.connect(s);if(!pc)return;await pc.setRemoteDescription({type:'offer',sdp:v.sdp});await pc.setLocalDescription(await pc.createAnswer());await this.gather(s);if(this.active===s){checkSdp(s,pc.localDescription.sdp);this.signal(s,'answer',{sdp:pc.localDescription.sdp});this.checkRoute(s)};return;
   }
-  if(op==='answer'&&s.phase==='offered'&&s.direction==='send'){checkSdp(s,v.sdp);s.phase='answering';await s.pc.setRemoteDescription({type:'answer',sdp:v.sdp})}
+  if(op==='answer'&&s.phase==='offered'&&s.direction==='send'){
+   checkSdp(s,v.sdp);
+   s.phase='answering';
+   await s.pc.setRemoteDescription({type:'answer',sdp:v.sdp});
+   this.checkRoute(s)
+  }
  }
  async capture(s){if(this.active!==s||s.phase!=='capture')return;s.phase='picking';el('liveCapture').hidden=true;const stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});if(this.active!==s){stream.getTracks().forEach(t=>t.stop());return}s.stream=stream;stream.getVideoTracks()[0].addEventListener('ended',()=>{if(this.active===s)this.stop('屏幕共享已停止',true)},{once:true});await this.offer(s)}
  async connect(s){if(!window.RTCPeerConnection)throw Error('浏览器不支持实时直连');const iceServers=s.mode==='relay'?(await this.post('live-relay')).iceServers:[{urls:'stun:stun.cloudflare.com:3478'}];if(this.active!==s)return;
@@ -61,8 +66,36 @@ export class LiveTools {
   if(s.kind==='screen'&&s.direction==='receive')pc.ontrack=e=>{if(this.active!==s||e.track.kind!=='video')return;const v=el('liveVideo');if(v.srcObject)return;v.srcObject=new MediaStream([e.track]);v.hidden=false;v.play().catch(()=>{})};
   return pc;
  }
- async offer(s){const pc=await this.connect(s);if(!pc)return;if(s.kind==='file')this.channel(s,pc.createDataChannel('live-file'));else pc.addTransceiver(s.stream.getVideoTracks()[0],{direction:'sendonly'});await pc.setLocalDescription(await pc.createOffer());await this.gather(pc);if(this.active===s){checkSdp(s,pc.localDescription.sdp);s.phase='offered';this.signal(s,'offer',{sdp:pc.localDescription.sdp});this.status('正在连接 · '+route(s.mode))}}
- async gather(pc){if(pc.iceGatheringState==='complete')return;await new Promise(resolve=>{const done=()=>{clearTimeout(timer);pc.removeEventListener('icegatheringstatechange',change);resolve()};const change=()=>{if(pc.iceGatheringState==='complete')done()};const timer=setTimeout(done,15000);pc.addEventListener('icegatheringstatechange',change)})}
+ async offer(s){const pc=await this.connect(s);if(!pc)return;if(s.kind==='file')this.channel(s,pc.createDataChannel('live-file'));else pc.addTransceiver(s.stream.getVideoTracks()[0],{direction:'sendonly'});await pc.setLocalDescription(await pc.createOffer());await this.gather(s);if(this.active===s){checkSdp(s,pc.localDescription.sdp);s.phase='offered';this.signal(s,'offer',{sdp:pc.localDescription.sdp});this.status('正在连接 · '+route(s.mode))}}
+ checkRoute(s){
+  if(this.active!==s||s.mode!=='direct')return;
+  // A peer-reflexive route may still work if only one side supplied candidates.
+  const pc=s.pc;
+  if([pc.localDescription,pc.remoteDescription].every(d=>d&&!/^a=candidate:/m.test(d.sdp))){
+   this.stop('没有可用的直连地址。'+(this.relay?'请改用服务器中继重试。':'请检查网络和浏览器的 WebRTC 权限。'),false)
+  }
+ }
+ async gather(s){
+  const {pc}=s;
+  if(this.active!==s||pc.iceGatheringState==='complete')return;
+  // A blocked STUN server can keep both sides waiting in series. Allow direct
+  // connections to proceed with host routes. Relay mode must wait for TURN.
+  await new Promise(resolve=>{
+   const done=()=>{
+    clearTimeout(deadline);clearTimeout(fallback);
+    pc.removeEventListener('icegatheringstatechange',change);
+    delete s.finishGather;
+    resolve()
+   };
+   const change=()=>{if(pc.iceGatheringState==='complete')done()};
+   const deadline=setTimeout(done,15000);
+   const fallback=s.mode==='direct'?setTimeout(()=>{
+    if(/^a=candidate:.* typ (host|srflx)\b/m.test(pc.localDescription?.sdp||''))done()
+   },5500):null;
+   s.finishGather=done;
+   pc.addEventListener('icegatheringstatechange',change)
+  })
+ }
  channel(s,dc){s.dc=dc;dc.binaryType='arraybuffer';dc.bufferedAmountLowThreshold=WINDOW/2;
   dc.onopen=()=>{if(this.active!==s)return;if(s.direction==='send'){s.phase='meta';dc.send(JSON.stringify({op:'file',name:s.file.name.slice(0,255),size:s.file.size}));this.status('等待对方选择保存位置')}};
   dc.onbufferedamountlow=()=>this.pump(s).catch(e=>this.fail(e,s));dc.onclose=()=>{if(this.active===s)this.stop('传输连接已结束',true)};
@@ -89,7 +122,7 @@ export class LiveTools {
   if(this.active===s&&s.offset===s.total){s.phase='finishing';s.dc.send(JSON.stringify({op:'end'}))}
  }finally{s.pumping=false}}
  fail(e,s=this.active){if(s!==this.active)return;this.stop(e.name==='AbortError'||e.name==='NotAllowedError'?'已取消或未授予权限':e.message,true)}
- stop(message,notify){const s=this.active;this.active=null;if(s){if(notify)try{this.signal(s,'end')}catch{}clearTimeout(s.timer);clearTimeout(s.drop);s.stream?.getTracks().forEach(t=>t.stop());s.dc?.close();s.pc?.close();s.writer?.abort().catch(()=>{});if(s.phase!=='completed')this.status(message);this.draw()}
+ stop(message,notify){const s=this.active;this.active=null;if(s){if(notify)try{this.signal(s,'end')}catch{}clearTimeout(s.timer);clearTimeout(s.drop);s.finishGather?.();s.stream?.getTracks().forEach(t=>t.stop());s.dc?.close();s.pc?.close();s.writer?.abort().catch(()=>{});if(s.phase!=='completed')this.status(message);this.draw()}
   el('liveCapture').hidden=true;const v=el('liveVideo');v.srcObject=null;v.hidden=true;
   if(!s&&message)this.status(message);
  }

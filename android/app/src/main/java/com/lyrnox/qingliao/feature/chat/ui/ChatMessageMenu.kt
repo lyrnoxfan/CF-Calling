@@ -3,6 +3,7 @@ package com.lyrnox.qingliao.feature.chat.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,7 +58,7 @@ private data class MenuActionItem(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatMessageActionSheet(
+internal fun ChatMessageActionSheet(
     message: ChatUiMessage,
     palette: ChatPalette,
     onDismiss: () -> Unit,
@@ -69,6 +70,8 @@ fun ChatMessageActionSheet(
     onRetrySend: (ChatUiMessage) -> Unit,
     onCancelOutbox: (ChatUiMessage) -> Unit,
     onDeleteMessage: (ChatUiMessage) -> Unit,
+    onReply: (MessageQuote, String) -> Unit,
+    onForward: (() -> Unit)?,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val link = if (!message.deleted) findFirstUrl(message.text) else null
@@ -79,7 +82,12 @@ fun ChatMessageActionSheet(
     val canCancel = message.canCancelOutbox
     val canDelete = message.canDelete
 
+    val quote = MessageQuote.from(message)
     val quickActions = buildList {
+        if (quote != null) add(MenuActionItem("引用回复", ChatIcons.Reply) { onReply(quote, "") })
+        if (onForward != null && message.canForward) {
+            add(MenuActionItem("转发", ChatIcons.Share, onClick = onForward))
+        }
         if (copyText != null) add(MenuActionItem("复制", ChatIcons.Copy) { onCopyText(copyText) })
         if (link != null) add(MenuActionItem("复制链接", ChatIcons.Link) { onCopyLink(link) })
         if (canOpenMedia) add(MenuActionItem("查看", ChatIcons.OpenExternal) { onOpenMedia(message) })
@@ -121,7 +129,8 @@ fun ChatMessageActionSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
-                .navigationBarsPadding(),
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState()),
         ) {
             // 消息预览
             Surface(
@@ -169,8 +178,29 @@ fun ChatMessageActionSheet(
                 }
             }
 
+            if (quote != null) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    listOf("👍", "❤️", "😂", "👏", "🎉", "🤔", "🙏", "😢").forEach { emoji ->
+                        Box(
+                            Modifier.size(48.dp).clip(CircleShape)
+                                .background(palette.incomingBubble)
+                                .clickable(role = Role.Button, onClickLabel = "用 $emoji 引用回复") {
+                                    onDismiss()
+                                    onReply(quote, emoji)
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(emoji, style = MaterialTheme.typography.titleLarge)
+                        }
+                    }
+                }
+            }
             if (quickActions.isNotEmpty()) {
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),

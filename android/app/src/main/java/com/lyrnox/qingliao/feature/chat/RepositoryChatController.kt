@@ -48,6 +48,7 @@ class RepositoryChatController(
     private var activeRoomId: String? = null
     private var roomJobs: List<Job> = emptyList()
     private var draftDebounceJob: Job? = null
+    private var draftEdited = false
     private var pendingUnread: Int = 0
     private var unreadCaptured: Boolean = false
     private var typingClearJob: Job? = null
@@ -71,6 +72,7 @@ class RepositoryChatController(
             roomJobs = emptyList()
             draftDebounceJob?.cancel(); draftDebounceJob = null
             typingClearJob?.cancel(); typingClearJob = null
+            draftEdited = false
             pendingUnread = 0
             unreadCaptured = false
             _state.value = ChatRuntimeState(
@@ -140,10 +142,10 @@ class RepositoryChatController(
         }
         jobs += scope.launch {
             try {
-                repository.observeDraft(room).collect { text ->
-                    if (!isCurrent(room, gen)) return@collect
-                    updateIfCurrent(room, gen) { it.copy(draft = text) }
-                }
+                // Restore once. Room echoes delayed saves and outbox deletes, which must not
+                // overwrite keystrokes entered while a transaction is still in progress.
+                val restored = repository.observeDraft(room).first()
+                updateIfCurrent(room, gen) { if (draftEdited) it else it.copy(draft = restored) }
             } catch (_: CancellationException) {
             } catch (_: Exception) {
             }
@@ -250,10 +252,10 @@ class RepositoryChatController(
     }
 
     override suspend fun closeRoom(roomId: String) {
-        var draft = ""
+        val draft: String?
         synchronized(lock) {
             if (activeRoomId != roomId) return
-            draft = _state.value.draft
+            draft = _state.value.draft.takeIf { draftEdited }
             generation = generationCounter.incrementAndGet()
             activeRoomId = null
             roomJobs.forEach { it.cancel() }
@@ -262,7 +264,7 @@ class RepositoryChatController(
             typingClearJob?.cancel(); typingClearJob = null
             _state.value = ChatRuntimeState()
         }
-        if (draft.isNotEmpty()) {
+        if (draft != null) {
             try { repository.saveDraft(roomId, draft) } catch (_: Exception) {}
         }
         try { repository.closeRoom(roomId) } catch (_: Exception) {}
@@ -333,8 +335,13 @@ class RepositoryChatController(
         if (!isCurrent(roomId, generation)) return ChatSendResult.Stale
         return result.fold(
             onSuccess = {
-                synchronized(lock) { draftDebounceJob?.cancel(); draftDebounceJob = null }
-                updateIfCurrent(roomId, generation) { it.copy(draft = "") }
+                updateIfCurrent(roomId, generation) {
+                    if (it.draft == text) {
+                        draftDebounceJob?.cancel()
+                        draftDebounceJob = null
+                        it.copy(draft = "")
+                    } else it
+                }
                 ChatSendResult.Enqueued
             },
             onFailure = { e ->
@@ -473,9 +480,10 @@ class RepositoryChatController(
     }
 
     override fun onDraftChanged(roomId: String, text: String, generation: Long) {
-        if (!updateIfCurrent(roomId, generation) { it.copy(draft = text) }) return
         synchronized(lock) {
             if (!isCurrentLocked(roomId, generation)) return
+            draftEdited = true
+            _state.value = _state.value.copy(draft = text)
             draftDebounceJob?.cancel()
             draftDebounceJob = scope.launch {
                 try {
@@ -490,18 +498,20 @@ class RepositoryChatController(
     }
 
     override suspend fun flushDraft(roomId: String) {
-        synchronized(lock) {
+        val text = synchronized(lock) {
+            if (!draftEdited || activeRoomId != roomId) return
             draftDebounceJob?.cancel(); draftDebounceJob = null
+            _state.value.draft
         }
-        val text = _state.value.let { if (it.roomId == roomId) it.draft else null } ?: return
         try { repository.saveDraft(roomId, text) } catch (_: Exception) {}
     }
 
     override fun flushDraftAsync(roomId: String) {
-        synchronized(lock) {
+        val text = synchronized(lock) {
+            if (!draftEdited || activeRoomId != roomId) return
             draftDebounceJob?.cancel(); draftDebounceJob = null
+            _state.value.draft
         }
-        val text = _state.value.let { if (it.roomId == roomId) it.draft else null } ?: return
         scope.launch {
             try { repository.saveDraft(roomId, text) } catch (_: Exception) {}
         }
@@ -523,7 +533,7 @@ class RepositoryChatController(
     }
 
     override fun notifyTyping(roomId: String, generation: Long) {
-        // ChatRepository 未暴露客户端 typing 发送入口；输入中展示由服务端广播驱动。
+        if (isCurrent(roomId, generation)) repository.sendTyping(roomId)
     }
 
     override suspend fun pause(roomId: String) {

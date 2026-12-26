@@ -1,6 +1,9 @@
 package com.lyrnox.qingliao
 
 import android.content.Intent
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -25,6 +28,7 @@ import com.lyrnox.qingliao.ui.navigation.parseRoomDeepLink
  */
 class MainActivity : ComponentActivity() {
 
+    private val appContainer get() = (application as QingliaoApplication).container
     private lateinit var shellViewModel: ShellViewModel
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -56,12 +60,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        appContainer.reminders.foreground = true
         shellViewModel.onAppForeground()
     }
 
     override fun onStop() {
         super.onStop()
         if (!isChangingConfigurations) {
+            appContainer.reminders.foreground = false
             shellViewModel.onAppBackground()
         }
     }
@@ -73,6 +79,26 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleDeepLink(intent: Intent?) {
+        val reminderRoom = appContainer.reminders.consume(intent)
+        if (reminderRoom != null) {
+            val owner = appContainer.preferences.identity()
+            lifecycleScope.launch {
+                val state = shellViewModel.state.first { !it.authRestoring }
+                if (!state.signedIn || !appContainer.reminders.enabled(owner)) return@launch
+                val room = appContainer.chatRepository.observeConversation(reminderRoom).first()
+                if (room != null && !room.archived && !room.muted &&
+                    appContainer.authRepository.currentSessionId() == owner
+                ) {
+                    shellViewModel.selectTab(com.lyrnox.qingliao.ui.navigation.HomeTab.CHATS)
+                    if (shellViewModel.state.value.activeRoomId != reminderRoom) {
+                        shellViewModel.openConversation(reminderRoom)
+                    } else {
+                        shellViewModel.closeMedia()
+                    }
+                }
+            }
+            return
+        }
         val roomId = parseRoomDeepLink(intent?.data) ?: return
         shellViewModel.requestJoinRoom(roomId)
     }

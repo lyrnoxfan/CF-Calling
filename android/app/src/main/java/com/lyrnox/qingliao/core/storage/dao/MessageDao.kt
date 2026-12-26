@@ -47,29 +47,31 @@ interface MessageDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(list: List<MessageEntity>)
 
-    @Query("SELECT id FROM messages WHERE roomId = :roomId AND deleted = 1")
-    suspend fun deletedIds(roomId: String): List<String>
+    @Query("SELECT id FROM messages WHERE roomId = :roomId AND id IN (:ids) AND deleted = 1")
+    suspend fun deletedInBatch(roomId: String, ids: List<String>): List<String>
 
-    /**
-     * 按 (roomId, id) upsert；deleted 单调：库中已删除的记录不会被改回未删除，
-     * 删除态的 text/filename/mime 保持空串。先一次性读取已删除 id，避免每条消息额外查询。
-     */
+    /** 只查当前批次的复合主键。返回最终写入的记录，供会话摘要和未读计数复用。 */
     @Transaction
-    suspend fun upsertAllPreservingDeleted(items: List<MessageEntity>) {
-        if (items.isEmpty()) return
-        val roomId = items.first().roomId
-        val deletedIds = deletedIds(roomId).toHashSet()
-        val merged = items.map { item ->
-            if (item.deleted || item.id in deletedIds) {
-                item.copy(deleted = true, text = "", filename = "", mime = "")
-            } else {
-                item
+    suspend fun upsertAllPreservingDeleted(items: List<MessageEntity>): List<MessageEntity> {
+        if (items.isEmpty()) return emptyList()
+        val deleted = mutableSetOf<Pair<String, String>>()
+        for ((room, rows) in items.groupBy { it.roomId }) {
+            // 为旧版 SQLite 的 999 个绑定参数限制留余量。
+            for (ids in rows.map { it.id }.distinct().chunked(900)) {
+                for (id in deletedInBatch(room, ids)) deleted.add(room to id)
             }
+            for (row in rows) if (row.deleted) deleted.add(room to row.id)
+        }
+        val merged = items.distinctBy { it.roomId to it.id }.map { item ->
+            if ((item.roomId to item.id) in deleted) {
+                item.copy(deleted = true, text = "", filename = "", mime = "", size = 0L, duration = 0.0)
+            } else item
         }
         upsertAll(merged)
+        return merged
     }
 
-    @Query("UPDATE messages SET deleted = 1, text = '', filename = '', mime = '' WHERE roomId = :roomId AND id = :id")
+    @Query("UPDATE messages SET deleted = 1, text = '', filename = '', mime = '', size = 0, duration = 0 WHERE roomId = :roomId AND id = :id")
     suspend fun markDeleted(roomId: String, id: String)
 
     @Query("DELETE FROM messages WHERE roomId = :roomId")
@@ -95,7 +97,7 @@ interface MessageDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun upsertBlocking(entity: MessageEntity)
 
-    @Query("UPDATE messages SET deleted = 1, text = '', filename = '', mime = '' WHERE roomId = :roomId AND id = :id")
+    @Query("UPDATE messages SET deleted = 1, text = '', filename = '', mime = '', size = 0, duration = 0 WHERE roomId = :roomId AND id = :id")
     fun markDeletedBlocking(roomId: String, id: String)
 
     @Query("DELETE FROM messages WHERE roomId = :roomId")

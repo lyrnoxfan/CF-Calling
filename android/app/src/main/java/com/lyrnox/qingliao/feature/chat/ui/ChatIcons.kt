@@ -52,6 +52,14 @@ object ChatIcons {
             )
         }.build()
 
+    val Reply: ImageVector by lazy {
+        strokeIcon("ChatReply") {
+            moveTo(9f, 5f); lineTo(3f, 11f); lineTo(9f, 17f)
+            moveTo(3f, 11f); lineTo(13f, 11f)
+            curveTo(18f, 11f, 21f, 14f, 21f, 19f)
+        }
+    }
+
     val Back: ImageVector by lazy {
         strokeIcon("ChatBack") {
             moveTo(15f, 5f); lineTo(8f, 12f); lineTo(15f, 19f)

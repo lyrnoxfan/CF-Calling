@@ -116,7 +116,7 @@ test('same-name members retain separate one-to-one call identity',async()=>withP
  const start=await operation(f,'start',f.alice,{kind:'audio',target:f.bob.id});
  assert.equal(start.call.owner,f.alice.id);assert.equal(start.call.target,f.bob.id);
  assert.equal((await operation(f,'state',f.bob)).call.invited,true);
- assert.equal((await operation(f,'state',f.other)).call.invited,false);
+ assert.equal((await operation(f,'state',f.other)).call,null);
  await operation(f,'join',f.alice,{callId:start.call.id});
  const second=await operation(f,'join',f.bob,{callId:start.call.id});
  assert.deepEqual(second.call.members.map(m=>[m.id,m.nickname]),[[f.alice.id,'同名'],[f.bob.id,'同名']]);

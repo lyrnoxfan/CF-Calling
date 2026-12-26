@@ -43,6 +43,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.NavigationRailItem
@@ -76,6 +78,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -86,7 +90,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.lyrnox.qingliao.QingliaoApplication
 import com.lyrnox.qingliao.core.AppContainer
@@ -98,6 +105,11 @@ import com.lyrnox.qingliao.core.ui.LoadingState
 import com.lyrnox.qingliao.core.ui.QingliaoIcons
 import com.lyrnox.qingliao.data.model.AuthState
 import com.lyrnox.qingliao.data.model.MediaRef
+import com.lyrnox.qingliao.feature.call.CallCenter
+import com.lyrnox.qingliao.feature.call.ChooseCallDialog
+import com.lyrnox.qingliao.core.network.isDirectRoom
+import com.lyrnox.qingliao.feature.call.DialRequest
+import com.lyrnox.qingliao.feature.chat.ui.ChatIcons
 import com.lyrnox.qingliao.feature.call.CallOverlay
 import com.lyrnox.qingliao.feature.call.CallSession
 import com.lyrnox.qingliao.feature.call.CallUiState
@@ -105,6 +117,7 @@ import com.lyrnox.qingliao.feature.call.RemoteCallVideo
 import com.lyrnox.qingliao.feature.chat.ChatViewModel
 import com.lyrnox.qingliao.feature.chat.RepositoryChatRuntime
 import com.lyrnox.qingliao.feature.chat.ui.ChatRoute
+import com.lyrnox.qingliao.feature.chat.ui.ForwardTextDialog
 import com.lyrnox.qingliao.feature.chat.ui.ChatUiMessage
 import com.lyrnox.qingliao.feature.chat.ui.formatFileSize
 import com.lyrnox.qingliao.feature.contacts.ContactsPane
@@ -116,6 +129,8 @@ import com.lyrnox.qingliao.feature.media.VoiceMessageButton
 import com.lyrnox.qingliao.feature.media.VoicePlaybackController
 import com.lyrnox.qingliao.feature.media.VoiceRecorder
 import com.lyrnox.qingliao.feature.media.formatPlaybackTime
+import com.lyrnox.qingliao.feature.home.QIcon
+import com.lyrnox.qingliao.feature.home.QIconType
 import com.lyrnox.qingliao.feature.settings.SettingsPane
 import com.lyrnox.qingliao.ui.auth.RepositoryAuthRoute
 import com.lyrnox.qingliao.ui.home.RepositoryChatsPane
@@ -272,7 +287,8 @@ private const val WIDE_BREAKPOINT_DP = 840
 
 private val HomeTab.label: String
     get() = when (this) {
-        HomeTab.CHATS -> "聊天"
+        HomeTab.CHATS -> "消息"
+        HomeTab.CALLS -> "通话"
         HomeTab.CONTACTS -> "联系人"
         HomeTab.SETTINGS -> "我的"
     }
@@ -280,14 +296,16 @@ private val HomeTab.label: String
 private val HomeTab.subtitle: String
     get() = when (this) {
         HomeTab.CHATS -> "会话与消息"
-        HomeTab.CONTACTS -> "好友与好友码"
+        HomeTab.CALLS -> "语音与视频"
+        HomeTab.CONTACTS -> "双人私聊与共享会话"
         HomeTab.SETTINGS -> "资料与设置"
     }
 
 private fun HomeTab.icon() = when (this) {
-    HomeTab.CHATS -> QingliaoIcons.List
-    HomeTab.CONTACTS -> QingliaoIcons.Person
-    HomeTab.SETTINGS -> QingliaoIcons.Settings
+    HomeTab.CALLS -> null
+    HomeTab.CHATS -> QIconType.CHATS
+    HomeTab.CONTACTS -> QIconType.CONTACTS
+    HomeTab.SETTINGS -> QIconType.PROFILE
 }
 
 // ---------------------------------------------------------------------- 启动 / 登录
@@ -409,7 +427,7 @@ private fun NarrowHome(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            AppTopBar(tab = state.tab, nickname = state.nickname)
+            AppTopBar(tab = state.tab, nickname = state.nickname, openProfile = { viewModel.selectTab(HomeTab.SETTINGS) })
         },
         bottomBar = {
             AppBottomBar(
@@ -447,10 +465,14 @@ private fun WideHome(
             modifier = Modifier.width(360.dp).fillMaxHeight(),
         ) {
             Column(Modifier.fillMaxSize()) {
-                AppTopBar(tab = state.tab, nickname = state.nickname)
+                AppTopBar(tab = state.tab, nickname = state.nickname, openProfile = { viewModel.selectTab(HomeTab.SETTINGS) })
                 MigrationBanner(state = state, viewModel = viewModel)
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    HomeTabContent(tab = state.tab, onOpenConversation = viewModel::openConversation)
+                    HomeTabContent(
+                        tab = state.tab,
+                        onOpenConversation = viewModel::openConversation,
+                        selectedRoomId = state.activeRoomId,
+                    )
                 }
             }
         }
@@ -502,16 +524,21 @@ private fun MigrationBanner(state: AppShellState, viewModel: AppShellViewModel) 
 }
 
 @Composable
-private fun HomeTabContent(tab: HomeTab, onOpenConversation: (String) -> Unit) {
+private fun HomeTabContent(
+    tab: HomeTab,
+    onOpenConversation: (String) -> Unit,
+    selectedRoomId: String? = null,
+) {
     when (tab) {
-        HomeTab.CHATS -> RepositoryChatsPane(onOpenConversation = onOpenConversation)
+        HomeTab.CALLS -> CallCenter(onOpenConversation)
+        HomeTab.CHATS -> RepositoryChatsPane(onOpenConversation = onOpenConversation, selectedRoomId = selectedRoomId)
         HomeTab.CONTACTS -> ContactsPane(onOpenConversation = onOpenConversation)
         HomeTab.SETTINGS -> SettingsPane(onOpenConversation = onOpenConversation)
     }
 }
 
 @Composable
-private fun AppTopBar(tab: HomeTab, nickname: String) {
+private fun AppTopBar(tab: HomeTab, nickname: String, openProfile: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(
         color = colors.surface,
@@ -526,12 +553,21 @@ private fun AppTopBar(tab: HomeTab, nickname: String) {
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Avatar(name = nickname.ifBlank { "轻聊" }, size = 40.dp, useUserAvatar = true)
-            Spacer(Modifier.width(12.dp))
+            Box(
+                modifier = Modifier.size(48.dp).clip(CircleShape).then(
+                    if (tab == HomeTab.SETTINGS) Modifier
+                    else Modifier.clickable(onClick = openProfile)
+                        .semantics { contentDescription = "打开个人资料" }
+                ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Avatar(name = nickname.ifBlank { "轻聊" }, size = 44.dp, useUserAvatar = true)
+            }
+            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     text = if (tab == HomeTab.CHATS) "轻聊" else tab.label,
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.headlineMedium,
                     color = colors.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -553,6 +589,29 @@ private fun AppTopBar(tab: HomeTab, nickname: String) {
 }
 
 @Composable
+private fun AppTabIcon(tab: HomeTab, unreadTotal: Int) {
+    val colors = MaterialTheme.colorScheme
+    BadgedBox(
+        badge = {
+            if (tab == HomeTab.CHATS && unreadTotal > 0) {
+                Badge(
+                    containerColor = colors.error,
+                    contentColor = colors.onError,
+                    modifier = Modifier.clearAndSetSemantics {
+                        contentDescription = "未读消息 $unreadTotal 条"
+                    },
+                ) {
+                    Text(if (unreadTotal > 99) "99+" else unreadTotal.toString())
+                }
+            }
+        },
+    ) {
+        val icon = tab.icon()
+        if (icon != null) QIcon(icon, size = 24.dp) else Icon(ChatIcons.Phone, null, Modifier.size(24.dp))
+    }
+}
+
+@Composable
 private fun AppBottomBar(
     activeTab: HomeTab,
     unreadTotal: Int,
@@ -561,34 +620,22 @@ private fun AppBottomBar(
     val colors = MaterialTheme.colorScheme
     NavigationBar(
         containerColor = colors.surface,
-        tonalElevation = 3.dp,
+        tonalElevation = 0.dp,
     ) {
         HomeTab.entries.forEach { tab ->
             val selected = tab == activeTab
             NavigationBarItem(
                 selected = selected,
                 onClick = { onTabSelected(tab) },
-                icon = {
-                    BadgedBox(
-                        badge = {
-                            if (tab == HomeTab.CHATS && unreadTotal > 0) {
-                                Badge(
-                                    containerColor = colors.error,
-                                    contentColor = colors.onError,
-                                ) {
-                                    Text(if (unreadTotal > 99) "99+" else unreadTotal.toString())
-                                }
-                            }
-                        },
-                    ) {
-                        Icon(
-                            imageVector = tab.icon(),
-                            contentDescription = null,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                },
-                label = { Text(tab.label) },
+                icon = { AppTabIcon(tab, unreadTotal) },
+                label = { Text(tab.label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
+                colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = colors.onPrimary,
+                    indicatorColor = colors.primary,
+                    selectedTextColor = colors.primary,
+                    unselectedIconColor = colors.onSurfaceVariant,
+                    unselectedTextColor = colors.onSurfaceVariant,
+                ),
             )
         }
     }
@@ -612,27 +659,15 @@ private fun AppNavigationRail(
                 selected = selected,
                 onClick = { onTabSelected(tab) },
                 modifier = Modifier.padding(vertical = 4.dp),
-                icon = {
-                    BadgedBox(
-                        badge = {
-                            if (tab == HomeTab.CHATS && unreadTotal > 0) {
-                                Badge(
-                                    containerColor = colors.error,
-                                    contentColor = colors.onError,
-                                ) {
-                                    Text(if (unreadTotal > 99) "99+" else unreadTotal.toString())
-                                }
-                            }
-                        },
-                    ) {
-                        Icon(
-                            imageVector = tab.icon(),
-                            contentDescription = null,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                },
-                label = { Text(tab.label) },
+                icon = { AppTabIcon(tab, unreadTotal) },
+                label = { Text(tab.label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
+                colors = NavigationRailItemDefaults.colors(
+                    selectedIconColor = colors.onPrimary,
+                    indicatorColor = colors.primary,
+                    selectedTextColor = colors.primary,
+                    unselectedIconColor = colors.onSurfaceVariant,
+                    unselectedTextColor = colors.onSurfaceVariant,
+                ),
             )
         }
     }
@@ -653,11 +688,15 @@ private fun RepositoryChatPane(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // 每次进入聊天使用独立 epoch：新 Controller/ViewModel，避免复用已 release 的房间状态。
-    val factory = remember(container, roomId, chatEpoch) {
-        RepositoryChatRuntime.factory(container.chatRepository, roomId, chatScope)
+    val authState by container.authRepository.authState.collectAsStateWithLifecycle()
+    val selfId = (authState as? AuthState.SignedIn)?.profile?.id.orEmpty()
+    val direct = roomId.isDirectRoom()
+    val repository = if (direct) container.directStore.forIdentity(selfId) ?: return else container.chatRepository
+    val factory = remember(repository, roomId, chatEpoch) {
+        RepositoryChatRuntime.factory(repository, roomId, chatScope)
     }
     val chatViewModel: ChatViewModel = viewModel(
-        key = "repo_chat:$roomId:$chatEpoch",
+        key = "repo_chat:$selfId:$roomId:$chatEpoch",
         factory = factory,
     )
     val activity = context as? Activity
@@ -709,7 +748,7 @@ private fun RepositoryChatPane(
                     if (prepared == null) {
                         Toast.makeText(context, "语音处理失败", Toast.LENGTH_SHORT).show()
                     } else {
-                        val sent = container.chatRepository.sendAttachment(roomId, prepared)
+                        val sent = repository.sendAttachment(roomId, prepared)
                         if (sent.isFailure) {
                             Toast.makeText(context, sent.exceptionOrNull()?.message ?: "语音发送失败", Toast.LENGTH_SHORT).show()
                         }
@@ -740,7 +779,7 @@ private fun RepositoryChatPane(
                 if (prepared == null) {
                     Toast.makeText(context, "无法读取文件", Toast.LENGTH_SHORT).show()
                 } else {
-                    val sent = container.chatRepository.sendAttachment(roomId, prepared)
+                    val sent = repository.sendAttachment(roomId, prepared)
                     if (sent.isFailure) {
                         Toast.makeText(context, sent.exceptionOrNull()?.message ?: "发送失败", Toast.LENGTH_SHORT).show()
                     }
@@ -768,13 +807,16 @@ private fun RepositoryChatPane(
     var localCallEgl by remember { mutableStateOf<EglBase.Context?>(null) }
     var remoteCallVideo by remember { mutableStateOf<RemoteCallVideo?>(null) }
     var pendingCall by remember { mutableStateOf<JSONObject?>(null) }
-    var pendingCallKind by remember { mutableStateOf("audio") }
-    var pendingCallId by remember { mutableStateOf<String?>(null) }
-    val authState by container.authRepository.authState.collectAsStateWithLifecycle()
-    val selfId = (authState as? AuthState.SignedIn)?.profile?.id.orEmpty()
+    var pendingDial by remember { mutableStateOf<DialRequest?>(null) }
+    var choosing by remember { mutableStateOf<String?>(null) }
+    var existing by remember { mutableStateOf<JSONObject?>(null) }
+    var activeTitle by remember { mutableStateOf("") }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
 
-    val beginCall: (String, String?) -> Unit = { callKind, existingCallId ->
-        val session = CallSession(context, container.api, roomId, selfId, callKind, callIdOrNull = existingCallId)
+    val beginCall: (DialRequest) -> Unit = { dial ->
+        activeTitle = dial.title
+        val session = CallSession(context, container.api, roomId, selfId, dial.kind,
+            callIdOrNull = dial.callId, targetId = dial.target)
         session.listener = object : CallSession.Listener {
             override fun onLocalVideo(track: VideoTrack?, eglContext: EglBase.Context?) {
                 localCallTrack = track
@@ -786,56 +828,57 @@ private fun RepositoryChatPane(
         }
         callSession = session
         pendingCall = null
-        pendingCallId = null
         session.start()
     }
     val callPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
-        if (grants.values.all { it }) beginCall(pendingCallKind, pendingCallId)
-        else Toast.makeText(context, "需要麦克风/摄像头权限才能通话", Toast.LENGTH_SHORT).show()
+        val dial = pendingDial
+        pendingDial = null
+        if (dial != null && grants.isNotEmpty() && grants.values.all { it }) beginCall(dial)
+        else Toast.makeText(context, "请允许本次通话所需的设备权限", Toast.LENGTH_SHORT).show()
     }
-    val requestCall: (String, String?) -> Unit = { callKind, existingCallId ->
-        scope.launch {
-            var kindToUse = callKind
-            var idToUse = existingCallId
-            if (idToUse == null) {
-                val existing = runCatching {
-                    container.api.callApi(roomId, "call-state", null, null).optJSONObject("call")
-                }.getOrNull()
-                if (existing != null && existing.optString("id").isNotEmpty()) {
-                    kindToUse = existing.optString("kind", callKind).ifBlank { callKind }
-                    idToUse = existing.optString("id")
-                }
-            }
-            pendingCallKind = kindToUse
-            pendingCallId = idToUse
-            val needed = if (kindToUse == "video") {
+    val requestCall: (DialRequest) -> Unit = { dial ->
+        choosing = null
+        if (pendingDial == null && callSession == null) {
+            val needed = if (dial.kind == "video") {
                 arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
             } else arrayOf(Manifest.permission.RECORD_AUDIO)
             val missing = needed.filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
-            if (missing.isEmpty()) beginCall(kindToUse, idToUse) else callPermissions.launch(missing.toTypedArray())
+            if (missing.isEmpty()) beginCall(dial) else {
+                pendingDial = dial
+                callPermissions.launch(missing.toTypedArray())
+            }
         }
     }
     val currentCall by rememberUpdatedState(callSession)
     DisposableEffect(Unit) { onDispose { currentCall?.stop() } }
 
-    LaunchedEffect(roomId, chatEpoch) {
-        while (isActive) {
-            if (callSession == null) {
+    LaunchedEffect(roomId, chatEpoch, lifecycle, callSession, pendingDial) {
+        if (callSession != null || pendingDial != null) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var interval = 3000L
+            while (isActive) {
                 try {
                     val call = container.api.callApi(roomId, "call-state", null, null).optJSONObject("call")
-                    if (call != null && call.optBoolean("invited") && !call.optBoolean("joined")) pendingCall = call
-                    else pendingCall = null
-                } catch (_: Throwable) {
-                    // 房间可能未启用通话或暂时离线，忽略轮询错误。
+                    if (!isActive) break
+                    existing = call
+                    pendingCall = call?.takeIf { it.optBoolean("invited") && !it.optBoolean("joined") }
+                    interval = 3000L
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    interval = (interval * 2).coerceAtMost(30000L)
                 }
+                delay(interval)
             }
-            delay(3000)
         }
     }
 
     Box(Modifier.fillMaxSize()) {
     ChatRoute(
         viewModel = chatViewModel,
+        forwardDialog = { source, dismiss ->
+            ForwardTextDialog(repository, source, dismiss)
+        },
         showBack = showBack,
         onBack = onBack,
         onOpenMedia = { message ->
@@ -880,8 +923,8 @@ private fun RepositoryChatPane(
             cm?.setPrimaryClip(ClipData.newPlainText("轻聊房间", link))
             Toast.makeText(context, "房间链接已复制", Toast.LENGTH_SHORT).show()
         },
-        onVoiceCall = { requestCall("audio", null) },
-        onVideoCall = { requestCall("video", null) },
+        onVoiceCall = { choosing = "audio" },
+        onVideoCall = { choosing = "video" },
         recording = recording,
         recordSeconds = recordSeconds,
     )
@@ -915,17 +958,26 @@ private fun RepositoryChatPane(
     }
 
     val invite = pendingCall
-    if (invite != null && callSession == null) {
+    val choice = choosing
+    if (choice != null && invite == null && callSession == null && pendingDial == null) {
+        val chat by chatViewModel.state.collectAsStateWithLifecycle()
+        val title = chat.roomName.ifBlank { if (roomId == "lobby") "公共大厅" else "会话通话" }
+        ChooseCallDialog(choice, title, chat.members, selfId, existing, { choosing = null }, direct = direct, dial = requestCall)
+    }
+    if (invite != null && callSession == null && pendingDial == null) {
+        val chat by chatViewModel.state.collectAsStateWithLifecycle()
         val inviteKind = invite.optString("kind", "audio")
+        val owner = invite.optString("owner")
+        val caller = chat.members.firstOrNull { it.id == owner }?.nickname ?: "在线成员"
         AlertDialog(
             onDismissRequest = {},
             title = { Text(if (inviteKind == "video") "视频通话邀请" else "语音通话邀请") },
-            text = { Text("房间里有新的通话邀请，是否接听？") },
+            text = { Text("$caller · #${owner.take(8)} 邀请你通话") },
             confirmButton = {
                 TextButton(onClick = {
                     val id = invite.optString("id")
                     pendingCall = null
-                    requestCall(inviteKind, id)
+                    requestCall(DialRequest(inviteKind, caller, callId = id))
                 }) { Text("接听") }
             },
             dismissButton = {
@@ -945,11 +997,12 @@ private fun RepositoryChatPane(
     if (activeCall != null) {
         ActiveCallOverlay(
             session = activeCall,
-            peerName = "通话中的房间",
+            peerName = activeTitle,
             localTrack = localCallTrack,
             localEgl = localCallEgl,
             remoteVideo = remoteCallVideo,
             onEnd = {
+                existing = null
                 activeCall.stop()
                 callSession = null
                 localCallTrack = null

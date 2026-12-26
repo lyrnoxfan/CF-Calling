@@ -19,7 +19,7 @@ before(async()=>{
 }, {timeout:90000});
 after(async()=>{await browser?.close();server?.kill('SIGTERM');if(server)await new Promise(resolve=>server.once('exit',resolve));if(persist)rmSync(persist,{recursive:true,force:true})});
 test('two browsers exchange real persisted text, idempotence, deletion and reload',async()=>{
- const text='真实实时消息 '+crypto.randomUUID();await pa.locator('#messageText').fill(text);await pa.locator('#send').click();await pb.getByText(text,{exact:true}).waitFor();await pa.reload();await pa.getByText(text,{exact:true}).waitFor();const clientId=crypto.randomUUID();const x=await api(pa,'/api/r/lobby/send','POST',{text:'重复检查',clientId});const y=await api(pa,'/api/r/lobby/send','POST',{text:'重复检查',clientId});assert.equal(x.status,200);assert.equal(x.body.message.id,y.body.message.id);const h=await api(pa,'/api/r/lobby/history');assert.equal(h.body.messages.filter(m=>m.id===x.body.message.id).length,1);assert.equal((await api(pb,'/api/r/lobby/delete/'+x.body.message.id,'POST',{})).status,403);assert.equal((await api(pa,'/api/r/lobby/delete/'+x.body.message.id,'POST',{})).status,200);assert.ok((await api(pa,'/api/r/lobby/history')).body.messages.find(m=>m.id===x.body.message.id).deleted);
+ const text='真实实时消息 '+crypto.randomUUID();await pa.locator('#messageText').fill(text);await pa.locator('#send').click();await pb.getByText(text,{exact:true}).waitFor();await pa.reload();await pa.getByText(text,{exact:true}).waitFor();const clientId=crypto.randomUUID();const x=await api(pa,'/api/r/lobby/send','POST',{text:'重复检查',clientId});const y=await api(pa,'/api/r/lobby/send','POST',{text:'重复检查',clientId});assert.equal(x.status,200);assert.equal(x.body.message.id,y.body.message.id);const conflict=await api(pa,'/api/r/lobby/send','POST',{text:'另一条消息',clientId});assert.equal(conflict.status,409);const h=await api(pa,'/api/r/lobby/history');assert.equal(h.body.messages.filter(m=>m.id===x.body.message.id).length,1);assert.equal((await api(pb,'/api/r/lobby/delete/'+x.body.message.id,'POST',{})).status,403);assert.equal((await api(pa,'/api/r/lobby/delete/'+x.body.message.id,'POST',{})).status,200);assert.ok((await api(pa,'/api/r/lobby/history')).body.messages.find(m=>m.id===x.body.message.id).deleted);
 });
 test('message rendering updates incrementally and announces each new message once',async()=>{
  const historical='历史静默 '+crypto.randomUUID();assert.equal((await api(pa,'/api/r/lobby/send','POST',{text:historical,clientId:crypto.randomUUID()})).status,200);await pa.reload();await pa.getByText(historical,{exact:true}).waitFor();await pa.waitForFunction(()=>document.getElementById('messageAnnouncements')?.textContent==='');
@@ -201,4 +201,59 @@ test('formerly reserved names can create independent sessions without changing a
    assert.equal(a.status,200,`${name} first`);assert.equal(b.status,200,`${name} second`);assert.notEqual(a.body.id,b.body.id);
   }
  } finally {await Promise.all(contexts.map(c=>c.close()))}
+});
+
+test('direct contact request, acceptance, messaging, reload and isolation from a same-name outsider',{timeout:85000},async()=>{
+ const contexts=await Promise.all([1280,390,1080].map(width=>browser.newContext({viewport:{width,height:820}})));
+ try{
+  const pages=await Promise.all(contexts.map(c=>c.newPage()));
+  const [a,b,c]=pages,errors=[];
+  await Promise.all(pages.map(async(p,i)=>{
+   p.on('pageerror',err=>errors.push(err.message));p.setDefaultTimeout(12000);
+   await p.goto(base);
+   await p.fill('#nickname',i===0?'林舟':'小满');await p.click('#entryForm button');
+   await p.locator('.connection.connected').waitFor({state:'attached'});
+  }));
+  await b.click('#menuToggle');await b.click('#contactsTab');
+  await b.locator('#myDirectCode:enabled').waitFor();
+  const code=await b.inputValue('#myDirectCode');assert.match(code,/^QLD1\./);
+  await a.click('#contactsTab');await a.locator('#myDirectCode:enabled').waitFor();
+  await a.click('#showAddContact');
+  await a.fill('#contactCode','QLF1.legacy');await a.click('#contactForm button');
+  await a.getByText(/这是旧版共享码/).waitFor();
+  await a.fill('#contactCode',code);await a.click('#contactForm button');
+  await a.getByText('申请已发送').waitFor();
+  await b.click('#refreshContacts');await b.locator('.contact-action.accept').waitFor();
+  assert.equal(await b.isVisible('#contactForm'),false);
+  await b.click('.contact-action.accept');await b.locator('#directBadge').waitFor();
+  await a.click('#refreshContacts');await a.locator('#contactsList button.contact-row').waitFor();
+  await a.click('#contactsList button.contact-row');await a.locator('#directBadge').waitFor();
+  const rid=new URL(a.url()).searchParams.get('room');
+  assert.match(rid,/^dm-/);assert.equal(new URL(b.url()).searchParams.get('room'),rid);
+  await a.locator('#count').getByText('2 人在线').waitFor();
+  assert.equal(await a.locator('#roomName').textContent(),'小满');
+  assert.equal(await b.locator('#roomName').textContent(),'林舟');
+  assert.equal(await b.isVisible('#roomCode'),false);
+  await a.click('#moreToggle');assert.equal(await a.isVisible('#share'),false);await a.click('#moreToggle');
+  await a.fill('#messageText','周六下午一起去看展吗？');await a.click('#send');
+  await b.getByText('周六下午一起去看展吗？',{exact:true}).waitFor();
+  await b.fill('#messageText','好啊，我来预约门票。');await b.click('#send');
+  await a.getByText('好啊，我来预约门票。',{exact:true}).waitFor();
+  await b.reload();await b.getByText('周六下午一起去看展吗？',{exact:true}).waitFor();
+  if(process.env.DIRECT_PREVIEW_DIR){
+   await a.click('#contactsTab');await a.locator('#contactsList button.contact-row').waitFor();
+   await a.screenshot({path:join(process.env.DIRECT_PREVIEW_DIR,'contacts.png')});
+   await b.screenshot({path:join(process.env.DIRECT_PREVIEW_DIR,'direct.png')});
+  }
+  assert.deepEqual((await api(c,'/api/contacts/open','POST',{})).body.links,[]);
+  for(const op of ['history','state','search?q=test','call-state']){
+   assert.equal((await api(c,'/api/r/'+rid+'/'+op)).status,404)
+  }
+  assert.equal((await api(c,'/api/r/'+rid+'/join','POST',{password:code})).status,404);
+  const denied=await c.evaluate(rid=>new Promise(resolve=>{
+   const w=new WebSocket('ws://localhost:8787/api/r/'+rid+'/ws');
+   w.onopen=()=>{w.close();resolve(false)};w.onerror=()=>resolve(true)
+  }),rid);
+  assert.ok(denied);assert.deepEqual(errors,[]);
+ }finally{await Promise.all(contexts.map(ctx=>ctx.close()))}
 });

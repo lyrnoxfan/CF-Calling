@@ -3,33 +3,86 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#FBF3E7" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#221C15" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f3f8f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#121d20" media="(prefers-color-scheme: dark)">
   <meta name="color-scheme" content="light dark">
-  <title>轻聊 · 匿名聊天室</title>
+  <title>轻聊 · 消息</title>
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/workspace.css">
+  <link rel="icon" href="/mark.svg">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
   <button class="drawer-backdrop" id="drawerBackdrop" aria-label="关闭导航菜单" tabindex="-1"></button>
   <div class="shell">
-    <aside id="sidebar" aria-label="聊天室导航">
-      <a class="brand" href="/" aria-label="轻聊首页"><span class="brand-mark" aria-hidden="true">●</span><span class="brand-name">轻聊</span><span class="brand-caption">随时聊两句</span></a>
-      <div class="sidebar-section-label">聊天室</div>
-      <button id="lobby" class="nav-item is-current" type="button"><span class="nav-icon" aria-hidden="true">⌂</span><span>公共大厅</span><span class="nav-chevron" aria-hidden="true">›</span></button>
-      <button id="newRoom" class="nav-item" type="button"><span class="nav-icon" aria-hidden="true">＋</span><span>创建私人房间</span></button>
+    <aside id="sidebar" aria-label="轻聊导航">
+      <div class="brand"><img src="/mark.svg" width="38" height="38" alt=""><span>轻聊</span>
+        <button id="theme" class="icon-button" type="button" aria-label="切换深浅主题" title="切换深浅主题"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 14A9.5 9.5 0 0 1 10 3a9.4 9.4 0 1 0 11 11Z"/></svg><svg class="sun" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button>
+      </div>
+      <nav class="switcher" aria-label="导航">
+        <button id="inboxTab" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5c0 5-4 8.5-9 8.5a10 10 0 0 1-4-.8L3 21l1.3-4.8A8 8 0 0 1 3 11.5C3 6.8 7 3 12 3s9 3.8 9 8.5ZM8.5 10h7m-7 4h4"/></svg>消息</button>
+        <button id="contactsTab" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10" cy="8" r="4"/><path d="M2 21v-2a8 6 0 0 1 16 0v2m-1-17a4 4 0 0 1 0 8m2 3a5 5 0 0 1 3 5"/></svg>联系人</button>
+        <button id="callsTab" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3h4l2 5-3 2c1.5 3.4 3.6 5.5 7 7l2-3 5 2v4a2 2 0 0 1-2 2C10 21 3 14 2 5a2 2 0 0 1 2-2Z"/></svg>通话</button>
+      </nav>
+      <section id="inboxPane">
+        <label class="filter-box"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6"/></svg><input id="roomFilter" type="search" placeholder="搜索会话或房号" aria-label="搜索本页会话" maxlength="80"></label>
+        <div class="side-actions">
+          <button id="newRoom" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5v14"/></svg>新建群聊</button>
+          <button id="joinShortcut" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M3 12h12m-5-5 5 5-5 5"/></svg>加入群聊</button>
+        </div>
+        <h2 class="side-title">会话</h2>
+        <button id="lobby" class="nav-item is-current" type="button">
+          <span class="tile-avatar"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM2 12h20M12 2c-6 5-6 15 0 20 6-5 6-15 0-20Z"/></svg></span>
+          <span class="recent-label"><strong>公共大厅</strong><small>所有访客可见</small></span>
+          <i class="current-dot"></i>
+        </button>
+        <section id="recentRooms" aria-labelledby="recentTitle" hidden>
+          <h2 id="recentTitle" class="side-title">本页最近访问</h2>
+          <div id="recentList"></div>
+        </section>
+        <p id="emptyFilter" class="side-empty" hidden>没有匹配的会话</p>
+      </section>
+      <section id="contactsPane" hidden aria-label="双人私聊">
+        <div class="call-caption"><h2 class="side-title">双人私聊</h2><button id="refreshContacts" class="icon-button" aria-label="刷新联系人"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14-5L3 9m0-6v6h6M4 13a8 8 0 0 0 14 5l3-3m0 6v-6h-6"/></svg></button></div>
+        <div class="contact-card">
+          <strong>我的私聊码</strong>
+          <div><input id="myDirectCode" readonly disabled aria-label="我的私聊码"><button id="copyDirectCode">复制</button></div>
+          <p id="contactHint">匿名身份过期后无法找回私聊。</p>
+        </div>
+        <button id="showAddContact" class="primary-action" aria-controls="contactForm" aria-expanded="false">＋ 添加好友</button>
+        <form id="contactForm" hidden>
+          <input id="contactCode" required maxlength="80" placeholder="粘贴 QLD1 私聊码" aria-label="对方的私聊码" autocomplete="off" spellcheck="false">
+          <button type="submit">发送申请</button>
+        </form>
+        <p id="contactsStatus" role="status"></p>
+        <input id="contactSearch" type="search" placeholder="搜索昵称或编号" aria-label="搜索联系人" maxlength="80">
+        <div id="contactsList"></div>
+      </section>
+      <section id="callsPane" hidden>
+        <div class="call-caption"><h2 class="side-title">近 7 天的通话</h2><button id="refreshCalls" aria-label="刷新通话记录" class="icon-button"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5M4 17v-5h5M20 12A8 8 0 0 0 6 6M4 12a8 8 0 0 0 14 6"/></svg></button></div>
+        <div class="call-filters" role="group" aria-label="通话类型">
+          <button data-kind="all" aria-pressed="true">全部</button>
+          <button data-kind="audio" aria-pressed="false">语音</button>
+          <button data-kind="video" aria-pressed="false">视频</button>
+        </div>
+        <div id="callRows" aria-live="polite"></div>
+      </section>
       <div class="sidebar-spacer"></div>
-
-      <button id="rename" class="profile-button" type="button"><span class="profile-glyph" aria-hidden="true">☺</span><span class="profile-copy"><strong>修改昵称</strong><small>当前身份仅保存在会话中</small></span><span aria-hidden="true">›</span></button>
+      <button id="rename" class="profile-button" type="button" aria-label="修改昵称">
+        <span id="profileInitial">我</span><span class="recent-label"><strong id="profileName">匿名访客</strong><small id="profileId">本次会话</small></span><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15 16 3l5 5L9 20l-6 1zM14 5l5 5"/></svg>
+      </button>
     </aside>
     <main>
       <header class="topbar">
-        <button id="menuToggle" class="icon-button back-button" type="button" aria-label="打开导航菜单" aria-controls="sidebar" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 5-7 7 7 7M7 12h14"/></svg></button>
-        <span class="room-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 1-8 8H5l-3 3V11a9 9 0 0 1 18 0Z"/><path d="M7 10h8M7 14h5"/></svg></span><div class="room-heading"><div class="room-title-wrap"><div class="room-title-line"><h1 id="roomName">公共大厅</h1><button id="renameMobile" class="anonymous-tag" type="button" aria-label="匿名身份，修改昵称">匿名</button></div><div class="room-subtitle"><button id="count" type="button" aria-expanded="false" aria-controls="members">0 人在线</button><button id="roomCode" class="room-code" type="button" hidden title="复制房号"></button><span id="connection" class="connection connecting" role="status" aria-live="polite">正在连接…</span></div></div></div>
-        <div class="top-actions"><button id="audioCall" class="icon-button" type="button" aria-label="发起语音通话" title="语音通话"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3H4a1 1 0 0 0-1 1c0 9.4 7.6 17 17 17a1 1 0 0 0 1-1v-3l-5-2-2 2a14 14 0 0 1-7-7l2-2-2-5Z"/></svg></button><button id="videoCall" class="icon-button" type="button" aria-label="发起视频通话" title="视频通话"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="12" height="14" rx="3"/><path d="m15 10 6-4v12l-6-4"/></svg></button><button id="moreToggle" class="icon-button" type="button" aria-label="更多房间操作" aria-expanded="false" aria-controls="roomMore"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button></div>
-        <div id="roomMore" class="popover room-more" hidden><button id="liveScreenMenu" type="button">屏幕共享</button><button id="liveFileMenu" type="button">大文件直传</button><button id="searchMenu" type="button">搜索消息</button><button id="share" type="button">复制房间链接</button><button id="createRoomMore" type="button">创建私人房间</button><button id="joinRoomMore" type="button">通过房号加入</button><button id="renameMore" type="button">修改昵称</button></div>
+        <button id="menuToggle" class="icon-button back-button" type="button" aria-label="打开导航菜单" aria-controls="sidebar" aria-expanded="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h12"/></svg></button>
+        <span class="room-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 1-8 8H5l-3 3V11a9 9 0 0 1 18 0Z"/><path d="M7 10h8M7 14h5"/></svg></span><div class="room-heading"><div class="room-title-wrap"><div class="room-title-line"><h1 id="roomName">公共大厅</h1><button id="renameMobile" class="anonymous-tag" type="button" aria-label="匿名身份，修改昵称">匿名</button></div><div class="room-subtitle"><button id="count" type="button" aria-expanded="false" aria-controls="members">0 人在线</button><span id="directBadge" hidden>双人私聊</span><button id="roomCode" class="room-code" type="button" hidden title="复制房号"></button><span id="connection" class="connection connecting" role="status" aria-live="polite">正在连接…</span></div></div></div>
+        <div class="top-actions">
+          <button id="chatSearch" class="icon-button" type="button" aria-label="搜索当前会话" title="搜索当前会话"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6"/></svg></button>
+          <button id="shareScreen" class="icon-button" type="button" aria-label="发起屏幕共享" title="屏幕共享"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18v13H3zM8 21h8m-4-3v3M9 11l3-3 3 3m-3-3v7"/></svg></button><button id="audioCall" class="icon-button" type="button" aria-label="发起语音通话" title="语音通话"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3H4a1 1 0 0 0-1 1c0 9.4 7.6 17 17 17a1 1 0 0 0 1-1v-3l-5-2-2 2a14 14 0 0 1-7-7l2-2-2-5Z"/></svg></button><button id="videoCall" class="icon-button" type="button" aria-label="发起视频通话" title="视频通话"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="12" height="14" rx="3"/><path d="m15 10 6-4v12l-6-4"/></svg></button><button id="moreToggle" class="icon-button" type="button" aria-label="更多房间操作" aria-expanded="false" aria-controls="roomMore"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button></div>
+        <div id="roomMore" class="popover room-more" hidden><button id="liveScreenMenu" type="button">屏幕共享</button><button id="liveFileMenu" type="button">大文件直传</button><button id="backgroundAlerts" type="button" hidden>开启后台提醒</button><button id="searchMenu" type="button">搜索消息</button><button id="share" type="button">复制会话链接</button><button id="createRoomMore" type="button">新建群聊</button><button id="joinRoomMore" type="button">通过房号加入</button><button id="renameMore" type="button">修改昵称</button></div>
         <section class="memberbar" aria-label="在线成员"><div id="members" class="members-list"></div></section>
       </header>
+      <div id="callTarget" hidden><span></span><button id="clearTarget" type="button">取消选择</button></div>
       <div id="notice" role="status" aria-live="polite"></div>
       <section id="callPanel" class="call-panel" aria-label="通话面板" hidden>
         <div class="call-panel-heading"><div class="call-live-dot" aria-hidden="true"></div><div id="callInfo"></div></div>
@@ -49,7 +102,7 @@
         <div id="messageList" aria-live="off"></div>
         <div id="messageAnnouncements" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
         <div id="pending" class="pending-list" aria-live="polite"></div>
-        <p id="empty" class="empty"><span class="empty-mark" aria-hidden="true">◌</span><strong>这里还很安静</strong><span>发一句话，开始今天的对话。</span></p>
+        <p id="empty" class="empty"><img src="/hello.svg" width="196" height="136" alt=""><strong>这里还很安静</strong><span>发送第一条消息，打个招呼吧</span></p>
       </section>
       <div class="chat-hints">
         <button id="unread" class="unread-pill" type="button" aria-controls="messages" hidden>有新消息 · 回到底部 ↓</button>
@@ -72,15 +125,33 @@
       <footer hidden><span id="identity"></span></footer>
     </main>
   </div>
-  <dialog id="joinRoomDialog" class="modal-dialog" aria-labelledby="joinRoomTitle"><form id="joinRoomForm"><div class="eyebrow">加入私人房间</div><h2 id="joinRoomTitle">通过房号加入</h2><label>房号<input id="joinRoomCode" type="text" maxlength="80" autocomplete="off" autocapitalize="none" spellcheck="false" required></label><label>房间口令<input id="joinRoomPassword" type="password" maxlength="128" autocomplete="off" required></label><p id="joinRoomError" class="error" role="alert"></p><div class="dialog-actions"><button id="joinRoomCancel" type="button" class="secondary">取消</button><button type="submit" class="primary-action">加入房间</button></div></form></dialog>
-  <dialog id="entry" class="modal-dialog" aria-labelledby="entryTitle" aria-describedby="entryHint"><form id="entryForm" method="dialog"><div class="dialog-symbol" aria-hidden="true">☺</div><div class="eyebrow">欢迎来到轻聊</div><h2 id="entryTitle">怎么称呼你？</h2><p id="entryHint">昵称不是账号，可以和别人重名，也不能证明官方身份。</p><label>昵称<input id="nickname" maxlength="32" required autocomplete="nickname"></label><p id="entryError" class="error" role="alert"></p><button type="submit" class="primary-action">进入聊天</button></form></dialog>
-  <dialog id="private" class="modal-dialog" aria-labelledby="privateTitle"><form id="privateForm"><div class="dialog-symbol" aria-hidden="true">⌑</div><div class="eyebrow">仅凭口令进入</div><h2 id="privateTitle">创建私人房间</h2><label id="roomLabel">房间名称<input id="roomInput" maxlength="80" autocomplete="off"></label><label>房间口令<input id="password" type="password" maxlength="128" autocomplete="new-password" required></label><p id="privateError" class="error" role="alert"></p><div class="dialog-actions"><button id="privateCancel" type="button" class="secondary">取消</button><button type="submit" class="primary-action">继续</button></div></form></dialog>
+  <dialog id="joinRoomDialog" class="modal-dialog" aria-labelledby="joinRoomTitle"><form id="joinRoomForm"><div class="eyebrow">加入群聊</div><h2 id="joinRoomTitle">通过房号加入</h2><label>房号<input id="joinRoomCode" type="text" maxlength="80" autocomplete="off" autocapitalize="none" spellcheck="false" required></label><label>群聊口令<input id="joinRoomPassword" type="password" maxlength="128" autocomplete="off" required></label><p id="joinRoomError" class="error" role="alert"></p><div class="dialog-actions"><button id="joinRoomCancel" type="button" class="secondary">取消</button><button type="submit" class="primary-action">加入群聊</button></div></form></dialog>
+  <dialog id="entry" class="modal-dialog" aria-labelledby="entryTitle" aria-describedby="entryHint"><form id="entryForm" method="dialog"><div class="entry-logo"><img width="38" height="38" src="/mark.svg" alt="">轻聊</div><img class="welcome-art" width="196" height="136" src="/hello.svg" alt=""><h2 id="entryTitle">怎么称呼你？</h2><p id="entryHint">输入昵称即可开始聊天。<br>昵称可能重复，请留意对方的身份编号。</p><label>昵称<input id="nickname" maxlength="32" required autocomplete="nickname"></label><p id="entryError" class="error" role="alert"></p><button type="submit" class="primary-action">进入聊天</button></form></dialog>
+  <dialog id="dialDialog" class="modal-dialog" aria-labelledby="dialTitle">
+    <h2 id="dialTitle">发起通话</h2>
+    <button class="group-dial" id="groupDial"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM3 20v-1c0-6 14-6 14 0v1M17 5a3.5 3.5 0 0 1 0 6.5M19 15c2 1 2.5 2.5 2.5 5"/></svg><span>多人通话<small>当前会话的成员均可加入</small></span></button>
+    <h3 class="side-title">只呼叫一人</h3>
+    <div id="dialPeople"></div>
+    <button id="cancelDial" type="button" class="secondary">取消</button>
+  </dialog>
+  <dialog id="private" class="modal-dialog" aria-labelledby="privateTitle"><form id="privateForm"><div class="dialog-symbol" aria-hidden="true">⌑</div><div class="eyebrow">请仅向信任的人分享口令</div><h2 id="privateTitle">新建群聊</h2><label id="roomLabel">群聊名称<input id="roomInput" maxlength="80" autocomplete="off"></label><label>群聊口令<input id="password" type="password" maxlength="128" autocomplete="new-password" required></label><p id="privateError" class="error" role="alert"></p><div class="dialog-actions"><button id="privateCancel" type="button" class="secondary">取消</button><button type="submit" class="primary-action">继续</button></div></form></dialog>
   <dialog id="lightbox" class="lightbox-dialog" aria-label="媒体预览"><button id="closeLightbox" class="icon-button lightbox-close" type="button" aria-label="关闭媒体预览">×</button><img id="fullImage" alt="放大的聊天图片" hidden><video id="fullVideo" controls playsinline hidden></video></dialog>
-  <div id="messageMenu" class="message-menu popover" role="menu" aria-label="消息操作" hidden><button id="copyMessage" role="menuitem" type="button">复制</button><button id="replyMessage" role="menuitem" type="button">回复</button><button id="deleteMessage" role="menuitem" type="button">删除</button></div>
-  <dialog id="deleteDialog" class="modal-dialog" aria-labelledby="deleteTitle" aria-describedby="deleteHint"><h2 id="deleteTitle">删除这条消息？</h2><p id="deleteHint">删除后，房间里的所有人都将无法再查看这条消息。</p><div class="dialog-actions"><button id="cancelDelete" type="button">取消</button><button id="confirmDelete" type="button" class="primary-action">删除消息</button></div></dialog>
+  <div id="messageMenu" class="message-menu popover" role="menu" aria-label="消息操作" hidden><div id="quickReplies" role="group" aria-label="表情回复"></div><button id="copyMessage" role="menuitem" type="button">复制</button><button id="forwardMessage" type="button" role="menuitem">转发</button><button id="replyMessage" role="menuitem" type="button">回复</button><button id="deleteMessage" role="menuitem" type="button">删除</button></div>
+  <dialog id="forwardDialog" class="modal-dialog" aria-labelledby="forwardTitle">
+    <form id="forwardForm">
+      <h2 id="forwardTitle">转发文字</h2>
+      <p id="forwardPreview"></p>
+      <label>转发到本页访问过的会话<select id="forwardRoom" required></select></label>
+      <p id="forwardHint">将以你的身份发送原文。请确认接收范围。</p>
+      <p class="error" role="alert" id="forwardError"></p>
+      <div class="dialog-actions"><button type="button" id="cancelForward" class="secondary">取消</button>
+        <button type="submit" id="confirmForward" class="primary-action">确认转发</button></div>
+    </form>
+  </dialog>
+  <dialog id="deleteDialog" class="modal-dialog" aria-labelledby="deleteTitle" aria-describedby="deleteHint"><h2 id="deleteTitle">删除这条消息？</h2><p id="deleteHint">删除后，会话里的所有人都将无法再查看这条消息。</p><div class="dialog-actions"><button id="cancelDelete" type="button">取消</button><button id="confirmDelete" type="button" class="primary-action">删除消息</button></div></dialog>
   <dialog id="searchDialog" class="modal-dialog search-dialog" aria-labelledby="searchTitle">
     <form id="searchForm" role="search">
-      <div class="eyebrow">当前房间</div>
+      <div class="eyebrow">当前会话</div>
       <h2 id="searchTitle">搜索消息</h2>
       <label>关键词<input id="searchInput" type="search" maxlength="80" autocomplete="off" placeholder="文字或文件名" required></label>
       <p id="searchError" class="error" role="alert"></p>

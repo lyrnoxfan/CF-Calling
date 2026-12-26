@@ -32,8 +32,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
@@ -109,22 +107,11 @@ fun ChatMessageBubble(
         else -> palette.incomingLink
     }
     val shape = chatBubbleShape(mine, if (message.deleted) BubblePosition.SINGLE else position)
-    val targetBg = if (highlighted) lerp(baseBg, palette.highlight, 0.42f) else baseBg
+    val targetBg = if (highlighted) lerp(baseBg, palette.highlight, if (mine) 0.10f else 0.42f) else baseBg
     val bg by animateColorAsState(targetValue = targetBg, animationSpec = tween(220), label = "chatBubbleBg")
-    val bubbleBrush = if (mine && !failed && !message.deleted) {
-        Brush.verticalGradient(
-            listOf(
-                lerp(bg, Color.White, if (palette.isDark) 0.06f else 0.08f),
-                bg,
-                lerp(bg, Color.Black, if (palette.isDark) 0.16f else 0.10f),
-            )
-        )
-    } else {
-        SolidColor(bg)
-    }
     val hasMedia = !message.deleted && message.isAttachment
     val canOpen = hasMedia && !message.isOutbox && message.kind != "audio"
-    val topPadding = if (position == BubblePosition.FIRST || position == BubblePosition.SINGLE) 6.dp else 2.dp
+    val topPadding = if (position == BubblePosition.FIRST || position == BubblePosition.SINGLE) 8.dp else 2.dp
     val avatarName = message.nickname.ifBlank { "匿名" }
 
     Row(
@@ -161,12 +148,12 @@ fun ChatMessageBubble(
                 Column(
                     modifier = Modifier
                         .clip(shape)
-                        .background(bubbleBrush)
+                        .background(bg)
                         .then(
-                            if (highlighted) {
-                                Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, shape)
-                            } else {
-                                Modifier
+                            when {
+                                highlighted -> Modifier.border(1.5.dp, textColor.copy(alpha = 0.65f), shape)
+                                !mine -> Modifier.border(1.dp, palette.divider.copy(alpha = 0.4f), shape)
+                                else -> Modifier
                             },
                         )
                         .combinedClickable(
@@ -191,8 +178,14 @@ fun ChatMessageBubble(
                         }
                         message.kind == "text" || message.kind == "system" -> {
                             if (message.text.isNotEmpty()) {
+                                val quote = MessageQuote.parse(message.text)
+                                    ?.takeIf { message.text.length > it.prefix.length }
+                                if (quote != null) {
+                                    QuoteCard(quote, textColor)
+                                    Spacer(Modifier.height(6.dp))
+                                }
                                 ChatLinkText(
-                                    text = message.text,
+                                    text = message.text.removePrefix(quote?.prefix.orEmpty()),
                                     color = textColor,
                                     linkColor = linkColor,
                                     onOpenLink = onOpenLink,

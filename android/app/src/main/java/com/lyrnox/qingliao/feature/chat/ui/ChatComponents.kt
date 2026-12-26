@@ -90,7 +90,9 @@ fun chatConnectionStatus(state: ChatUiState, palette: ChatPalette): Pair<String,
         ChatConnectionPhase.IDLE -> "在线消息将在进入房间后同步" to palette.neutralDot
         ChatConnectionPhase.CONNECTING -> "消息同步中" to palette.neutralDot
         ChatConnectionPhase.CONNECTED -> {
-            val text = if (state.onlineCount > 0) "在线 · ${state.onlineCount} 人" else "在线"
+            val text = if (state.isDirect) {
+                if (state.onlineCount > 1) "双人私聊 · 对方在线" else "双人私聊"
+            } else if (state.onlineCount > 0) "在线 · ${state.onlineCount} 人" else "在线"
             text to palette.connectedDot
         }
         ChatConnectionPhase.RECONNECTING -> "连接恢复中" to palette.neutralDot
@@ -306,24 +308,26 @@ private fun ChatNormalTopRow(
                     leadingIcon = { Icon(ChatIcons.Members, null, tint = palette.sheetMuted) },
                     onClick = { menuOpen = false; onOpenMembers() },
                 )
-                DropdownMenuItem(
-                    text = { Text("复制房间链接", color = palette.sheetContent) },
-                    leadingIcon = { Icon(ChatIcons.Link, null, tint = palette.sheetMuted) },
-                    onClick = { menuOpen = false; onCopyRoomLink() },
-                )
-                // 大厅没有房号可复制；也不展示任何置顶/归档/删除会话等大厅不支持的操作。
-                if (!state.isLobby) {
+                if (!state.isDirect) {
                     DropdownMenuItem(
-                        text = { Text("复制房号", color = palette.sheetContent) },
-                        leadingIcon = { Icon(ChatIcons.Copy, null, tint = palette.sheetMuted) },
-                        onClick = { menuOpen = false; onCopyRoomId() },
+                        text = { Text("复制房间链接", color = palette.sheetContent) },
+                        leadingIcon = { Icon(ChatIcons.Link, null, tint = palette.sheetMuted) },
+                        onClick = { menuOpen = false; onCopyRoomLink() },
+                    )
+                    // 大厅没有房号可复制；也不展示任何置顶/归档/删除会话等大厅不支持的操作。
+                    if (!state.isLobby) {
+                        DropdownMenuItem(
+                            text = { Text("复制房号", color = palette.sheetContent) },
+                            leadingIcon = { Icon(ChatIcons.Copy, null, tint = palette.sheetMuted) },
+                            onClick = { menuOpen = false; onCopyRoomId() },
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text("分享房间", color = palette.sheetContent) },
+                        leadingIcon = { Icon(ChatIcons.Share, null, tint = palette.sheetMuted) },
+                        onClick = { menuOpen = false; onShareRoom() },
                     )
                 }
-                DropdownMenuItem(
-                    text = { Text("分享房间", color = palette.sheetContent) },
-                    leadingIcon = { Icon(ChatIcons.Share, null, tint = palette.sheetMuted) },
-                    onClick = { menuOpen = false; onShareRoom() },
-                )
             }
         }
     }
