@@ -260,7 +260,7 @@ pnpm exec wrangler d1 migrations apply chat --remote
 
 ### 后端
 
-Alpha 02 依赖迁移 `0004_direct_contacts.sql`。现有发布工作流不会自动迁移 D1，请先在目标数据库核实已应用此迁移，再更新 Worker。
+Alpha 02 依赖迁移 `0004_direct_contacts.sql`。本仓库的 `Deploy Cloudflare Worker` 工作流从 `main` 发布到 `blue-room-test`，使用 `wrangler.test.jsonc`。测试和试打包通过后，工作流会先应用待执行的 D1 迁移，检查私聊表结构，再发布 Worker。部署令牌需要目标 D1 的编辑权限。手动部署时也要先迁移数据库。
 
 1. 创建 D1 数据库与私有 R2 存储桶，将真实的 `database_id` 写入 `wrangler.jsonc` 或自定义部署配置。
 2. 配置 Worker secrets：
