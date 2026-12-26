@@ -31,9 +31,12 @@ export class CallUI {
    $('callPanel').hidden=!c||!!(c.target&&c.target!==this.self()?.id&&c.owner!==this.self()?.id);
    if($('callPanel').hidden)return;
    const elapsed=Math.max(0,Math.floor((Date.now()-c.created)/1000));
+   $('callPanel').dataset.kind=c.kind;
+   $('acceptCall').querySelector('span:last-child').textContent=c.invited?'接听':'加入通话';
    $('callInfo').textContent=(c.target?'一对一':'多人')+(c.kind==='video'?'视频':'语音')+' · '+c.members.length+' 人';
    $('callTime').textContent=Math.floor(elapsed/60)+':'+String(elapsed%60).padStart(2,'0');
-   $('callState').textContent=this.status||(c.invited?'收到通话邀请':'等待加入');
+   const caller=c.invited&&c.members.find(member=>member.id===c.owner);
+   $('callState').textContent=this.status||(caller?identityLabel(caller.nickname,caller.id)+' 邀请你通话':c.invited?'收到通话邀请':'等待加入');
    $('acceptCall').hidden=this.joined||this.busy;
    $('declineCall').hidden=this.joined||this.busy||!c.invited;
    $('hangup').hidden=!this.busy&&!this.joined&&c.owner!==this.self()?.id;
@@ -55,7 +58,7 @@ export class CallUI {
    finally{if(epoch===this.epoch)this.busy=false}
    await this.join()
  }
- async join(){
+ async join(preferences){
    if(this.busy||this.joined||!this.call)return;
    const epoch=this.epoch,room=this.room(),call=this.call;
    const stale=()=>epoch!==this.epoch;
@@ -67,6 +70,7 @@ export class CallUI {
        video:call.kind==='video'?{width:{ideal:640},height:{ideal:360},frameRate:{ideal:20,max:24},facingMode:this.facing}:false
      });
      if(stale()){local.getTracks().forEach(t=>t.stop());return}
+     if(preferences)for(const track of local.getTracks())track.enabled=preferences[track.kind]!==false;
      this.local=local;
      const b=await this.op('join');
      if(stale()){this.release(room,call.id,'leave',b.call.cap);return}
@@ -99,12 +103,12 @@ export class CallUI {
  }
  makePC(){const pc=new RTCPeerConnection({iceServers:this.ice,bundlePolicy:'max-bundle'});pc.onconnectionstatechange=()=>{if(pc.connectionState==='connected'){this.status='媒体已连接';this.draw()}else if(pc.connectionState==='disconnected'){this.status='网络中断，等待恢复';this.draw();setTimeout(()=>{if(pc.connectionState==='disconnected')this.recover()},6000)}else if(pc.connectionState==='failed')this.recover()};return pc}
  async beat(){if(!this.joined)return;const epoch=this.epoch;try{const b=await this.op('heartbeat');if(epoch!==this.epoch)return;this.call=b.call;this.cap=b.call.cap;this.draw()}catch(e){if(epoch!==this.epoch)return;this.notice('通话心跳失败：'+e.message);this.recover()}}
- localView(){const v=document.createElement('video');v.autoplay=true;v.muted=true;v.playsInline=true;v.srcObject=this.local;const f=document.createElement('figure'),cap=document.createElement('figcaption');cap.textContent=identityLabel(this.self().nickname,this.self().id)+'（我）';f.append(v,cap);f.id='localVideo';$('videos').append(f)}
+ localView(){if(this.call.kind==='audio')return;const v=document.createElement('video');v.autoplay=true;v.muted=true;v.playsInline=true;v.srcObject=this.local;const f=document.createElement('figure'),cap=document.createElement('figcaption');cap.textContent=identityLabel(this.self().nickname,this.self().id)+'（我）';f.append(v,cap);f.id='localVideo';$('videos').append(f)}
  async sync(){const epoch=this.epoch;if(this.syncing){this.again=true;return}this.syncing=true;try{do{this.again=false;if(!this.joined||!this.call)break;const members=this.call.members.filter(m=>m.id!==this.self().id&&m.tracks.length);const current=new Set(members.map(m=>m.id));const removed=[...this.subscribed].some(v=>!current.has(v));if(removed){if(this.sub){this.sub.onconnectionstatechange=null;this.sub.close();this.sub=null}await this.op('reset-subscriber');if(epoch!==this.epoch)return;for(const [key] of this.streams){document.getElementById('peer-'+key)?.remove()}this.streams.clear();this.midMap.clear();this.subscribed.clear()}
  const fresh=members.filter(m=>!this.subscribed.has(m.id));if(!fresh.length)continue;if(!this.sub){this.sub=this.makePC();this.sub.ontrack=e=>{if(epoch!==this.epoch)return;const m=this.midMap.get(e.transceiver.mid);if(!m)return;let stream=this.streams.get(m.id);if(!stream){stream=new MediaStream();this.streams.set(m.id,stream);const f=document.createElement('figure'),v=document.createElement('video'),cap=document.createElement('figcaption');f.id='peer-'+m.id;v.autoplay=true;v.playsInline=true;v.controls=true;v.srcObject=stream;cap.textContent=identityLabel(m.nickname,m.id);f.append(v,cap);$('videos').append(f);v.play().catch(()=>{this.notice('请点击参会者画面的播放按钮以播放音频')})}stream.addTrack(e.track)}}
  const sub=this.sub;const result=await this.op('subscribe',{members:fresh.map(m=>m.id)});if(epoch!==this.epoch)return;if(result.requiresImmediateRenegotiation!==true||result.sessionDescription?.type!=='offer')throw new Error('SFU 未返回需要立即协商的接收端 offer');for(const track of result.tracks||[]){if(track.errorCode!==undefined&&track.errorCode!==null&&track.errorCode!==0&&track.errorCode!=='')throw new Error(`媒体订阅失败（${track.errorCode}）：${track.errorDescription||'未知错误'}`);const member=fresh.find(m=>m.tracks.some(t=>t.trackName===track.trackName));if(!member)throw new Error('SFU 返回了未请求的媒体轨道');this.midMap.set(track.mid,member)}await sub.setRemoteDescription(result.sessionDescription);await sub.setLocalDescription(await sub.createAnswer());await gather(sub);if(epoch!==this.epoch)return;await this.op('answer',{sessionDescription:sub.localDescription.toJSON()});await connected(sub);if(epoch!==this.epoch)return;fresh.forEach(m=>this.subscribed.add(m.id));this.status='音视频传输已连接';this.draw()
  }while(this.again)}catch(e){if(epoch===this.epoch){this.notice(e.message);await this.recover()}}finally{if(epoch===this.epoch)this.syncing=false}}
- async recover(){if(this.recovering||!this.joined||this.busy)return;const epoch=this.epoch,id=this.call.id;this.recovering=true;this.status='尝试重新加入通话';this.draw();const retry=this.retries+1;try{await this.op('leave')}catch{}if(epoch!==this.epoch)return;this.cleanup();const next=this.epoch;if(retry<=2){await this.refresh().catch(()=>{});if(next===this.epoch&&this.call?.id===id){this.retries=retry;await this.join()}}else this.notice('无法恢复媒体连接，请检查网络后手动重新加入');this.recovering=false}
+ async recover(){if(this.recovering||!this.joined||this.busy)return;const epoch=this.epoch,id=this.call.id;const preferences=Object.fromEntries(this.local.getTracks().map(t=>[t.kind,t.enabled]));this.recovering=true;this.status='尝试重新加入通话';this.draw();const retry=this.retries+1;try{await this.op('leave')}catch{}if(epoch!==this.epoch)return;this.cleanup();const next=this.epoch;if(retry<=2){await this.refresh().catch(()=>{});if(next===this.epoch&&this.call?.id===id){this.retries=retry;await this.join(preferences)}}else this.notice('无法恢复媒体连接，请检查网络后手动重新加入');this.recovering=false}
  async flip(){if(!this.local||!this.pub||this.flipping)return;const epoch=this.epoch;this.flipping=true;let fresh;try{const facing=this.facing==='user'?'environment':'user';const old=this.local.getVideoTracks()[0];if(!old)return;fresh=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:facing},width:{ideal:640},height:{ideal:360}}});if(epoch!==this.epoch){fresh.getTracks().forEach(t=>t.stop());return}const track=fresh.getVideoTracks()[0],sender=this.pub.getSenders().find(s=>s.track?.kind==='video');if(!sender)throw new Error('摄像头轨道不可用');track.enabled=old.enabled;await sender.replaceTrack(track);if(epoch!==this.epoch){track.stop();return}this.local.removeTrack(old);old.stop();this.local.addTrack(track);$('localVideo').querySelector('video').srcObject=this.local;this.facing=facing}catch(e){fresh?.getTracks().forEach(t=>t.stop());if(epoch===this.epoch)this.notice('无法切换摄像头：'+e.message)}finally{if(epoch===this.epoch)this.flipping=false}}
  async decline(){if(!this.call)return;try{await this.op('decline');await this.refresh()}catch(e){this.notice(e.message)}}
  release(room,callId,op,cap){
@@ -116,7 +120,7 @@ export class CallUI {
  }
  leave(){
    const c=this.call,room=this.room(),cap=this.cap;
-   const op=this.joined?'leave':c?.owner===this.self()?.id?'cancel':c?.invited&&this.busy?'decline':null;
+   const op=this.joined?'leave':c&&c.owner===this.self()?.id&&!c.joined?'cancel':c?.invited&&this.busy?'decline':null;
    this.cleanup();this.call=null;this.draw();
    if(c&&op)this.release(room,c.id,op,cap)
  }
@@ -128,5 +132,5 @@ export class CallUI {
   exitFullscreen(){const panel=$('callPanel');this._fs=false;this._fsNative=false;panel.classList.remove('is-fullscreen');this._setFsLabel(false);if(document.fullscreenElement){try{const p=document.exitFullscreen?.();if(p&&p.catch)p.catch(()=>{})}catch(e){}}}
   _onFsChange(){if(!document.fullscreenElement&&this._fs&&this._fsNative)this.exitFullscreen()}
   _setFsLabel(on){const b=$('callFullscreen');if(!b)return;b.setAttribute('aria-pressed',on?'true':'false');const l=b.querySelector('span:last-child');if(l)l.textContent=on?'退出全屏':'全屏'}
- unload(){this.leave()}
+ unload(){if(this.joined||this.busy)this.leave();else{this.cleanup();this.call=null;this.draw()}}
 }

@@ -554,3 +554,24 @@ test('closing the file dialog clears the selection before another invitation',as
   assert.equal(await page.locator('#liveFile').evaluate(el=>el.files.length),0);
   assert.ok(await page.locator('#liveDialog').evaluate(el=>el.scrollWidth<=el.clientWidth))
 });
+
+test('a file cannot silently switch recipients when the selected peer disconnects',async t=>{
+  const {page,sockets}=await fixture(t);
+  const peers=[{id:'alice',nickname:'甲',peer:'alice-1'},{id:'bob',nickname:'乙',peer:'bob-2'}];
+  const presence=members=>sockets[0].send(JSON.stringify({type:'presence',count:members.length+1,members,livePeers:members}));
+  sockets[0].send(JSON.stringify({type:'ready',livePeer:'mine',liveLease:60000}));
+  presence(peers);
+  await page.click('#moreToggle');await page.click('#liveFileMenu');
+  assert.ok(await page.isDisabled('#liveStart'));
+  await page.setInputFiles('#liveFile',{name:'资料.pdf',mimeType:'application/pdf',buffer:Buffer.from('1234')});
+  assert.equal(await page.textContent('#liveFileSummary'),'资料.pdf · 4 字节');
+  assert.equal(await page.inputValue('#livePeer'),'alice-1');
+  assert.ok(await page.isEnabled('#liveStart'));
+  presence([peers[1]]);
+  await page.waitForFunction(()=>document.querySelector('#liveStart').disabled);
+  presence([peers[1]]);
+  await page.getByText('请重新选择在线成员。').waitFor();
+  assert.equal(await page.inputValue('#livePeer'),'');
+  await page.selectOption('#livePeer','bob-2');
+  assert.ok(await page.isEnabled('#liveStart'))
+});

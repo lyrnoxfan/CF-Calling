@@ -16,20 +16,44 @@ export class LiveTools {
  constructor({send,post}){
   this.send=send;this.post=post;this.peers=[];
   el('liveScreenMenu').onclick=()=>this.open('screen');el('liveFileMenu').onclick=()=>this.open('file');
+  el('liveFile').onchange=()=>this.describeFile();
+  el('livePeer').onchange=()=>{this.reselect=false;this.describeFile();this.setupStatus()};
   el('liveStart').onclick=()=>this.start().catch(e=>this.fail(e));
   el('liveAccept').onclick=()=>this.accept().catch(e=>this.fail(e));
   el('liveSave').onclick=()=>{const s=this.active;this.save(s).catch(e=>this.fail(e,s))};
   el('liveCancel').onclick=()=>{this.stop('已结束',true);el('liveDialog').close()};
   el('liveDialog').addEventListener('cancel',()=>this.stop('已结束',true));
  }
- reset(){clearTimeout(this.lease);this.own=null;this.peers=[];this.relay=false;this.stop('聊天室连接已断开',false);this.draw()}
+ reset(){clearTimeout(this.lease);this.reselect=false;el('livePeer').replaceChildren();this.own=null;this.peers=[];this.relay=false;this.stop('聊天室连接已断开',false);this.draw()}
  status(text){el('liveStatus').textContent=text}
+ describeFile(){
+  const file=el('liveFile').files[0];
+  el('liveFileSummary').textContent=file?filename(file.name)+' · '+bytes(file.size):'尚未选择文件';
+  el('liveStart').disabled=!this.own||!el('livePeer').value||(this.kind==='file'&&!file)
+ }
+ setupStatus(){
+  this.status(!this.own?'等待会话连接。':!this.peers.length?'暂无其他在线成员。请等待对方上线。':
+   !el('livePeer').value?'请重新选择在线成员。':'选择在线成员，接受邀请后开始连接。')
+ }
  ready(v){this.own=v.livePeer;this.relay=v.liveRelay;clearTimeout(this.lease);const lease=()=>{const left=this.leaseEnd-performance.now();if(left<=0)this.reset();else this.lease=setTimeout(lease,Math.min(left,2147483647))};this.leaseEnd=performance.now()+v.liveLease;lease();this.draw()}
- presence(peers,ownSid){this.peers=(peers||[]).filter(p=>p.id!==ownSid);if(this.active&&!this.peers.some(p=>p.peer===this.active.to))this.stop('对方已断开',false);this.draw()}
- open(kind){el('roomMore').hidden=true;el('moreToggle').setAttribute('aria-expanded','false');if(!this.active){this.kind=kind;this.status(!this.own?'等待会话连接。':this.peers.length?'选择在线成员，接受邀请后开始连接。':'暂无其他在线成员。请等待对方上线。')}if(!el('liveDialog').open)el('liveDialog').showModal();this.draw()}
+ presence(peers,ownSid){const wasAvailable=!!this.peers.length,editing=!this.active&&el('liveDialog').open;this.peers=(peers||[]).filter(p=>p.id!==ownSid);if(this.active&&!this.peers.some(p=>p.peer===this.active.to))this.stop('对方已断开',false);this.draw();if(editing&&(wasAvailable!==!!this.peers.length||!el('livePeer').value))this.setupStatus()}
+ open(kind){
+  el('roomMore').hidden=true;el('moreToggle').setAttribute('aria-expanded','false');
+  this.kind=kind;
+  this.draw();
+  if(!this.active)this.setupStatus();
+  if(!el('liveDialog').open)el('liveDialog').showModal()
+ }
  draw(){const s=this.active,kind=s?.kind||this.kind, setup=!s;el('liveTitle').textContent=kind==='screen'?'屏幕共享':'大文件直传';el('liveHint').textContent=kind==='screen'?'仅共享画面，不含声音':'直接传送，不写入聊天记录';
  el('liveSetup').hidden=!setup;el('liveFileLabel').hidden=kind!=='file';el('liveStart').disabled=!this.own||!this.peers.length;el('liveAccept').hidden=s?.phase!=='incoming';el('liveSave').hidden=s?.phase!=='save';el('liveCancel').textContent=s?.phase==='incoming'?'拒绝':s?'结束':'关闭';el('liveRelayOption').disabled=!this.relay;if(!this.relay)el('liveMode').value='direct';
  const list=el('livePeer'), current=list.value;list.replaceChildren();for(const p of this.peers){const item=document.createElement('option');item.value=p.peer;item.textContent=identityLabel(p.nickname,p.id)+' · '+p.peer.slice(0,6);list.append(item)}if(this.peers.some(p=>p.peer===current))list.value=current;
+ else if(current||this.reselect){
+  this.reselect=true;
+  const prompt=document.createElement('option');
+  prompt.textContent='请重新选择成员';prompt.value='';prompt.disabled=true;
+  list.prepend(prompt);list.value=''
+ }
+ this.describeFile();
  }
  signal(s,op,extra={}){this.send({type:'live',to:s.to,key:s.key,op,...extra})}
  create(fields){el('liveTransfer').hidden=true;const s={...fields,chain:Promise.resolve(),offset:0,ack:0};this.active=s;s.timer=setTimeout(()=>{if(this.active===s)this.stop('操作超时，请重新发起',true)},90_000);this.draw();return s}
@@ -145,7 +169,7 @@ export class LiveTools {
   if(this.active===s&&s.offset===s.total){s.phase='finishing';s.dc.send(JSON.stringify({op:'end'}))}
  }finally{s.pumping=false}}
  fail(e,s=this.active){if(s!==this.active)return;this.stop(e.name==='AbortError'||e.name==='NotAllowedError'?'已取消或未授予权限':e.message,true)}
- stop(message,notify){el('liveTransfer').hidden=true;el('liveFile').value='';const s=this.active;this.active=null;if(s){if(notify)try{this.signal(s,'end')}catch{}clearTimeout(s.timer);clearTimeout(s.drop);s.finishGather?.();s.stream?.getTracks().forEach(t=>t.stop());s.dc?.close();s.pc?.close();s.writer?.abort().catch(()=>{});if(s.phase!=='completed')this.status(message);this.draw()}
+ stop(message,notify){el('liveTransfer').hidden=true;el('liveFile').value='';el('liveFileSummary').textContent='尚未选择文件';const s=this.active;this.active=null;if(s){if(notify)try{this.signal(s,'end')}catch{}clearTimeout(s.timer);clearTimeout(s.drop);s.finishGather?.();s.stream?.getTracks().forEach(t=>t.stop());s.dc?.close();s.pc?.close();s.writer?.abort().catch(()=>{});if(s.phase!=='completed')this.status(message);this.draw()}
   el('liveCapture').hidden=true;const v=el('liveVideo');v.srcObject=null;v.hidden=true;
   if(!s&&message)this.status(message);
  }

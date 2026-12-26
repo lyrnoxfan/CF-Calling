@@ -168,7 +168,12 @@
     <div id="liveSetup">
       <label>连接对象<select id="livePeer"></select></label>
       <label>连接方式<select id="liveMode"><option value="direct">P2P 直连（可走同一 Wi-Fi）</option><option id="liveRelayOption" value="relay" disabled>服务器中继（仅已启用的私人房间）</option></select></label>
-      <label id="liveFileLabel">选择文件<input id="liveFile" type="file"></label>
+      <label id="liveFileLabel">待发送文件
+        <span class="live-file-picker">
+          <input id="liveFile" type="file" aria-label="选择直传文件" aria-describedby="liveFileSummary">
+          <strong>选择文件</strong><span id="liveFileSummary">尚未选择文件</span>
+        </span>
+      </label>
       <button id="liveStart" class="primary-action" type="button">发出邀请</button>
     </div>
     <div class="live-feedback">
