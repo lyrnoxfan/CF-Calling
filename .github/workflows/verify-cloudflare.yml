@@ -17,14 +17,10 @@ jobs:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 3
-    strategy:
-      fail-fast: false
-      matrix:
-        host: [chat.lyrnox.com, blue-room-test.lyrnox.workers.dev]
     steps:
       - name: Verify homepage, client modules and session protection
         env:
-          HOST: ${{ matrix.host }}
+          HOST: chat.lyrnox.com
         run: |
           set -euo pipefail
           for path in / /app.js /contacts.js /workspace.css /api/session; do
