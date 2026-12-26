@@ -40,6 +40,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -343,6 +346,8 @@ private fun ChatSearchTopRow(
     onClose: () -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
+    val field = remember { FocusRequester() }
+    LaunchedEffect(field) { field.requestFocus() }
     Row(
         modifier = Modifier
             .widthIn(max = CHAT_CONTENT_MAX_WIDTH)
@@ -357,7 +362,7 @@ private fun ChatSearchTopRow(
         BasicTextField(
             value = query,
             onValueChange = onQueryChange,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).focusRequester(field),
             singleLine = true,
             textStyle = MaterialTheme.typography.bodyLarge.copy(color = palette.topBarContent),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -367,8 +372,8 @@ private fun ChatSearchTopRow(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(palette.composerField, RoundedCornerShape(22.dp))
-                        .border(1.dp, palette.composerBorder, RoundedCornerShape(22.dp))
+                        .background(palette.composerField, RoundedCornerShape(17.dp))
+                        .border(1.dp, palette.composerBorder, RoundedCornerShape(17.dp))
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -382,7 +387,7 @@ private fun ChatSearchTopRow(
                     Box(Modifier.weight(1f)) {
                         if (query.isEmpty()) {
                             Text(
-                                text = "搜索消息…",
+                                text = "文字或文件名",
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = palette.placeholder,
                                 maxLines = 1,
@@ -402,7 +407,7 @@ private fun ChatSearchTopRow(
             )
         }
         if (query.isNotEmpty()) {
-            IconButton(onClick = { onQueryChange("") }) {
+            IconButton(onClick = { onQueryChange(""); field.requestFocus() }) {
                 Icon(ChatIcons.Close, contentDescription = "清空搜索词", tint = palette.topBarMuted)
             }
         } else {

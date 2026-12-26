@@ -42,6 +42,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
+import com.lyrnox.qingliao.core.ui.QingliaoIcons
+import com.lyrnox.qingliao.feature.chat.ui.ChatIcons
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -379,46 +385,52 @@ private fun SettingsContent(
             border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Column(
+            Row(
                 Modifier.fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(colors.primaryContainer, colors.surface)))
-                    .padding(vertical = 22.dp, horizontal = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .background(Brush.linearGradient(listOf(colors.primaryContainer, colors.secondaryContainer)))
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                SettingsAvatar(state.displayNickname, 76.dp)
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    state.displayNickname,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.testTag("settings_nickname"),
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    "ID #${state.shortId}  ·  点击复制",
-                    fontSize = 12.sp,
-                    color = colors.onSurfaceVariant,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable {
-                            onCopyId()
-                            onIntent(SettingsIntent.CopyId)
-                        }
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                        .testTag("settings_copy_id"),
-                )
-                Spacer(Modifier.height(4.dp))
-                Surface(
-                    onClick = onOpenAccount,
-                    shape = RoundedCornerShape(10.dp),
-                    color = colors.surfaceContainerHigh,
-                    contentColor = colors.onSurfaceVariant,
-                ) {
+                SettingsAvatar(state.displayNickname, 68.dp)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
                     Text(
-                        text = if (accountLabel == "未设置") "设置账号密码" else "账号 @$accountLabel",
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        state.displayNickname, style = MaterialTheme.typography.titleLarge,
+                        color = colors.onPrimaryContainer,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("settings_nickname"),
                     )
+                    Row(
+                        Modifier.clip(RoundedCornerShape(12.dp))
+                            .clickable(onClickLabel = "复制身份编号") {
+                                onCopyId()
+                                onIntent(SettingsIntent.CopyId)
+                            }
+                            .heightIn(min = 42.dp)
+                            .testTag("settings_copy_id"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "ID #${state.shortId}", style = MaterialTheme.typography.labelMedium,
+                            color = colors.onSecondaryContainer,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Icon(ChatIcons.Copy, null, Modifier.size(16.dp), tint = colors.onSecondaryContainer)
+                    }
+                    Surface(
+                        onClick = onOpenAccount,
+                        shape = RoundedCornerShape(14.dp),
+                        color = colors.surface.copy(alpha = 0.76f),
+                        contentColor = colors.onSurface,
+                    ) {
+                        Text(
+                            text = if (accountLabel == "未设置") "设置账号密码" else "账号 @$accountLabel",
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        )
+                    }
                 }
             }
         }
@@ -445,13 +457,13 @@ private fun SettingsContent(
         Spacer(Modifier.height(14.dp))
         SectionTitle("资料")
         SettingsCard {
-            SettingsRow("🖼️", "修改头像", value = if (UserAvatar.path.isNotBlank()) "已设置" else "首字头像") {
+            SettingsRow(ChatIcons.Image, "修改头像", value = if (UserAvatar.path.isNotBlank()) "已设置" else "首字头像") {
                 onEditAvatar()
             }
-            SettingsRow("✏️", "修改昵称", value = state.nickname.ifBlank { "—" }) {
+            SettingsRow(QingliaoIcons.Edit, "修改昵称", value = state.nickname.ifBlank { "—" }) {
                 onIntent(SettingsIntent.OpenDialog(SettingsDialog.Nickname))
             }
-            SettingsRow("🎫", "我的好友码", showDivider = false) {
+            SettingsRow(ChatIcons.Link, "我的好友码", showDivider = false) {
                 onIntent(SettingsIntent.OpenDialog(SettingsDialog.MyCode))
             }
         }
@@ -459,7 +471,7 @@ private fun SettingsContent(
         Spacer(Modifier.height(14.dp))
         SectionTitle("账号")
         SettingsCard {
-            SettingsRow("🔐", "账号与密码", value = accountLabel, showDivider = false) {
+            SettingsRow(QingliaoIcons.Lock, "账号与密码", value = accountLabel, showDivider = false) {
                 onOpenAccount()
             }
         }
@@ -467,7 +479,7 @@ private fun SettingsContent(
         Spacer(Modifier.height(14.dp))
         SectionTitle("外观")
         SettingsCard {
-            SettingsRow("🎨", "主题", value = themeLabel(state.themeMode), showDivider = false) {
+            SettingsRow(QingliaoIcons.Settings, "主题", value = themeLabel(state.themeMode), showDivider = false) {
                 onIntent(SettingsIntent.OpenDialog(SettingsDialog.Theme))
             }
         }
@@ -475,13 +487,14 @@ private fun SettingsContent(
         Spacer(Modifier.height(14.dp))
         SectionTitle("消息提醒")
         SettingsCard { NotificationSettings() }
+        Spacer(Modifier.height(14.dp))
         SectionTitle("会话")
         SettingsCard {
-            SettingsRow("🗂️", "归档会话", value = state.archived.size.toString()) {
+            SettingsRow(QingliaoIcons.List, "归档会话", value = state.archived.size.toString()) {
                 onIntent(SettingsIntent.OpenDialog(SettingsDialog.Archived))
             }
             SettingsRow(
-                "✅",
+                QingliaoIcons.CheckCircle,
                 "全部标为已读",
                 enabled = state.unreadCount > 0,
                 showDivider = false,
@@ -492,7 +505,7 @@ private fun SettingsContent(
         SectionTitle("存储与本地数据")
         SettingsCard {
             SettingsRow(
-                "🖼️",
+                ChatIcons.Image,
                 "图片与媒体缓存",
                 value = formatBytes(state.cacheBytes),
                 enabled = state.cacheBytes > 0L,
@@ -500,7 +513,7 @@ private fun SettingsContent(
             // 只清理 kind=room 的私人房间；好友通讯录与公共大厅不受影响。没有可清理房间时整行不展示。
             if (state.localRoomCount > 0) {
                 SettingsRow(
-                    "🧹",
+                    QingliaoIcons.Delete,
                     "清理本地房间",
                     value = state.localRoomCount.toString(),
                     showDivider = false,
@@ -511,13 +524,13 @@ private fun SettingsContent(
         Spacer(Modifier.height(14.dp))
         SectionTitle("隐私与关于")
         SettingsCard {
-            SettingsRow("🛡️", "隐私说明") {
+            SettingsRow(QingliaoIcons.Lock, "隐私说明") {
                 onIntent(SettingsIntent.OpenDialog(SettingsDialog.Privacy))
             }
-            SettingsRow("ℹ️", "关于轻聊", value = "v${BuildConfig.VERSION_NAME}") {
+            SettingsRow(QingliaoIcons.Info, "关于轻聊", value = "v${BuildConfig.VERSION_NAME}") {
                 onIntent(SettingsIntent.OpenDialog(SettingsDialog.About))
             }
-            SettingsRow("🔄", "切换身份", danger = true, showDivider = false) {
+            SettingsRow(QingliaoIcons.Refresh, "切换身份", danger = true, showDivider = false) {
                 onIntent(SettingsIntent.OpenDialog(SettingsDialog.SignOut))
             }
         }
@@ -640,7 +653,7 @@ private fun SettingsCard(content: @Composable () -> Unit) {
 
 @Composable
 private fun SettingsRow(
-    icon: String,
+    icon: ImageVector,
     label: String,
     value: String? = null,
     danger: Boolean = false,
@@ -662,8 +675,15 @@ private fun SettingsRow(
             .padding(horizontal = 6.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(icon, fontSize = 15.sp)
-        Spacer(Modifier.width(10.dp))
+        Box(
+            Modifier.size(35.dp).clip(RoundedCornerShape(12.dp))
+                .background(if (danger) colors.errorContainer else colors.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, null, Modifier.size(19.dp),
+                tint = if (danger) colors.onErrorContainer else if (enabled) colors.primary else colors.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(11.dp))
         Text(
             label,
             fontSize = 15.sp,
@@ -676,7 +696,8 @@ private fun SettingsRow(
                 fontSize = 13.sp,
                 color = colors.onSurfaceVariant,
                 maxLines = 1,
-                modifier = Modifier.padding(start = 8.dp),
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 114.dp).padding(start = 8.dp),
             )
         }
         Text(
@@ -687,7 +708,7 @@ private fun SettingsRow(
         )
     }
     if (showDivider) {
-        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
+        HorizontalDivider(Modifier.padding(start = 52.dp), color = colors.outlineVariant.copy(alpha = 0.38f))
     }
 }
 

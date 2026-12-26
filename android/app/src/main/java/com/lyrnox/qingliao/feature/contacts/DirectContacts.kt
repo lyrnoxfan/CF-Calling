@@ -8,7 +8,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.Brush
+import com.lyrnox.qingliao.core.ui.Avatar
+import com.lyrnox.qingliao.core.ui.SegmentedTabs
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -17,7 +20,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -35,23 +37,11 @@ fun ContactsPane(onOpenConversation: (String) -> Unit) {
     val owner = (identity as? AuthState.SignedIn)?.profile?.id ?: return
     var shared by rememberSaveable(owner) { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
-            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(18.dp)).padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            listOf("双人私聊", "共享会话").forEachIndexed { i, title ->
-                val active = shared == (i == 1)
-                Surface(
-                    selected = active, onClick = { shared = i == 1 },
-                    shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f),
-                    color = if (active) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant,
-                    contentColor = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                ) {
-                    Box(Modifier.heightIn(min = 44.dp), contentAlignment = Alignment.Center) {
-                        Text(title, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-        }
+        SegmentedTabs(
+            labels = listOf("双人私聊", "共享会话"),
+            selected = if (shared) 1 else 0,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        ) { shared = it == 1 }
         if (shared) {
             Text("旧版 QLF1 好友码可由多人使用，请仅分享给信任的人。", Modifier.padding(horizontal = 16.dp),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -112,8 +102,13 @@ internal fun DirectContacts(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
-            Surface(color = colors.primaryContainer, shape = RoundedCornerShape(22.dp)) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
+            Surface(color = colors.primaryContainer, shape = RoundedCornerShape(25.dp)) {
+                Column(
+                    Modifier.fillMaxWidth()
+                        .background(Brush.linearGradient(listOf(colors.primaryContainer, colors.secondaryContainer)))
+                        .padding(start = 18.dp, end = 14.dp, top = 6.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("我的私聊码", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                         IconButton(enabled = !loading, onClick = { submit(ContactAction.OPEN) }) {
@@ -121,9 +116,13 @@ internal fun DirectContacts(
                         }
                     }
                     val myCode = book?.code
-                    if (myCode != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (myCode != null) Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp))
+                            .background(colors.surface.copy(alpha = 0.78f)).padding(start = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(myCode, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodyMedium)
+                            style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
                         TextButton(onClick = {
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             clipboard.setPrimaryClip(ClipData.newPlainText("轻聊私聊码", myCode))
@@ -173,14 +172,13 @@ internal fun DirectContacts(
             items(group, key = { it.id }) { person ->
                 val roomId = person.roomId
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.surface)
+                    Modifier.animateItem(fadeInSpec = tween(150), placementSpec = tween(220))
+                        .fillMaxWidth().clip(RoundedCornerShape(21.dp)).background(colors.surface)
                         .then(if (roomId != null) Modifier.clickable { open(roomId) } else Modifier)
                         .padding(horizontal = 10.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.size(42.dp).background(colors.secondaryContainer, CircleShape), contentAlignment = Alignment.Center) {
-                        Text(person.nickname.take(1), color = colors.onSecondaryContainer, fontWeight = FontWeight.Bold)
-                    }
+                    Avatar(name = person.nickname, size = 44.dp)
                     Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                         Text(person.nickname, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
                         Text("#${person.tag}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)

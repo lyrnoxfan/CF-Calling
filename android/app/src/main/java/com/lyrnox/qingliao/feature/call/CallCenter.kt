@@ -1,11 +1,12 @@
 package com.lyrnox.qingliao.feature.call
 
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -18,12 +19,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lyrnox.qingliao.QingliaoApplication
+import com.lyrnox.qingliao.core.ui.SegmentedTabs
 import com.lyrnox.qingliao.core.network.ApiException
 import com.lyrnox.qingliao.feature.chat.ui.ChatIcons
 import com.lyrnox.qingliao.feature.chat.ChatMember
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 import com.lyrnox.qingliao.core.network.CallRecord
+import java.time.LocalDate
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -51,36 +54,56 @@ internal fun CallCenter(onOpenConversation: (String) -> Unit) {
         }
     }
     val colors = MaterialTheme.colorScheme
-    val stamp = remember { DateTimeFormatter.ofPattern("M月d日 HH:mm") }
+    val stamp = remember { DateTimeFormatter.ofPattern("HH:mm") }
+    val dateLabel = remember { DateTimeFormatter.ofPattern("M月d日") }
+    val zone = ZoneId.systemDefault()
+    val today = LocalDate.now(zone)
     val visible = records.orEmpty().filter { filter == 0 || it.video == (filter == 2) }
     LazyColumn(
         Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item {
+        item(key = "start") {
             Surface(
-                onClick = { choose = true }, color = colors.primary,
-                shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth(),
+                onClick = { choose = true },
+                color = colors.primaryContainer, contentColor = colors.onPrimaryContainer,
+                shape = RoundedCornerShape(26.dp), modifier = Modifier.fillMaxWidth(),
             ) {
-                Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(ChatIcons.Phone, null, Modifier.size(26.dp))
-                    Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-                        Text("发起通话", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text("选择会话，在聊天页拨打", style = MaterialTheme.typography.bodySmall)
+                Row(
+                    Modifier.background(Brush.horizontalGradient(listOf(colors.primaryContainer, colors.secondaryContainer)))
+                        .padding(horizontal = 17.dp, vertical = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier.size(48.dp).background(colors.primary, RoundedCornerShape(17.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(ChatIcons.Phone, null, Modifier.size(23.dp), tint = colors.onPrimary)
                     }
-                    Icon(ChatIcons.Video, null)
+                    Column(Modifier.weight(1f).padding(horizontal = 13.dp)) {
+                        Text("发起通话", style = MaterialTheme.typography.titleLarge)
+                        Spacer(Modifier.height(3.dp))
+                        Text("选择会话，再拨打语音或视频", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Icon(ChatIcons.Video, null, tint = colors.onSecondaryContainer)
                 }
             }
         }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("全部", "语音", "视频").forEachIndexed { i, label ->
-                    FilterChip(selected = filter == i, onClick = { filter = i }, label = { Text(label) })
+        item(key = "period") {
+            Text("近 7 天的通话", Modifier.padding(start = 4.dp, top = 10.dp),
+                style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+        }
+        item(key = "filter") {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SegmentedTabs(listOf("全部", "语音", "视频"), filter, Modifier.weight(1f)) { filter = it }
+                FilledTonalIconButton(onClick = { reload++ }, enabled = records != null || error != null) {
+                    Icon(ChatIcons.Retry, "刷新通话记录")
                 }
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = { reload++ }, enabled = records != null || error != null) { Icon(ChatIcons.Retry, "刷新通话记录") }
             }
-            Text("当前身份 · 近 7 天参与的通话", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
         }
         if (error != null) item { Text(error.orEmpty(), color = colors.error) }
         else if (records == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
@@ -91,13 +114,28 @@ internal fun CallCenter(onOpenConversation: (String) -> Unit) {
                 Text("暂无通话记录", style = MaterialTheme.typography.titleMedium)
             }
         }
-        items(if (error == null) visible else emptyList(), key = { it.id }) { record ->
-            CallRow(
-                title = record.title,
-                detail = (if (record.outgoing) "发起" else "加入") + (if (record.video) "视频" else "语音") + " · " + record.duration,
-                trailing = stamp.format(Instant.ofEpochMilli(record.joined).atZone(ZoneId.systemDefault())),
-                video = record.video,
-            ) { onOpenConversation(record.roomId) }
+        if (error == null) {
+            val days = visible.groupBy { Instant.ofEpochMilli(it.joined).atZone(zone).toLocalDate() }
+            for ((day, calls) in days) {
+                item(key = "day-$day") {
+                    val title = when (day) {
+                        today -> "今天"
+                        today.minusDays(1) -> "昨天"
+                        else -> dateLabel.format(day)
+                    }
+                    Text(title, Modifier.padding(start = 5.dp, top = 8.dp), style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant)
+                }
+                items(calls, key = { it.id }) { record ->
+                    CallRow(
+                        title = record.title,
+                        detail = (if (record.outgoing) "发起" else "加入") + (if (record.video) "视频" else "语音") + " · " + record.duration,
+                        trailing = stamp.format(Instant.ofEpochMilli(record.joined).atZone(zone)),
+                        video = record.video,
+                        modifier = Modifier.animateItem(fadeInSpec = tween(160), placementSpec = tween(220)),
+                    ) { onOpenConversation(record.roomId) }
+                }
+            }
         }
     }
     if (choose) AlertDialog(
@@ -118,15 +156,26 @@ internal fun CallCenter(onOpenConversation: (String) -> Unit) {
 }
 
 @Composable
-private fun CallRow(title: String, detail: String, trailing: String = "", video: Boolean = false, onClick: () -> Unit) {
+private fun CallRow(
+    title: String,
+    detail: String,
+    trailing: String = "",
+    video: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.surface)
+        modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(colors.surface)
             .clickable(onClick = onClick).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(42.dp).background(colors.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(if (video) ChatIcons.Video else ChatIcons.Phone, null, tint = colors.onPrimaryContainer)
+        Box(
+            Modifier.size(44.dp).background(if (video) colors.tertiaryContainer else colors.primaryContainer, RoundedCornerShape(16.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(if (video) ChatIcons.Video else ChatIcons.Phone, null,
+                tint = if (video) colors.onTertiaryContainer else colors.onPrimaryContainer)
         }
         Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

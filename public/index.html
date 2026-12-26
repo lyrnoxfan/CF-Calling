@@ -110,14 +110,17 @@
             <span id="callTime" role="timer" aria-label="通话时长"></span>
             <span id="callLatency" title="到媒体服务器的往返延迟" hidden></span>
           </div>
+          <button id="foldCall" type="button" class="icon-button" aria-expanded="true" aria-controls="videos" aria-label="收起通话面板" title="收起通话面板" hidden>
+            <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15 6-6 6 6"/></svg>
+          </button>
         </div>
         <div id="videos" aria-live="polite"></div>
         <div class="controls" role="group" aria-label="通话控制">
           <button id="callRetry" type="button" class="call-control secondary" hidden>重新接收</button>
           <button id="acceptCall" type="button" class="call-control accept"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="m7 3 3 5-2 2q2 4 6 6l2-2 5 3-1 4C11 22 2 13 3 4Z"/></svg><span>接听 / 加入</span></button>
           <button id="declineCall" type="button" class="call-control secondary"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="m6 6 12 12M6 18 18 6"/></svg><span>拒绝</span></button>
-          <button id="mute" type="button" class="call-control secondary" hidden><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/></svg><span>麦克风开</span></button>
-          <button id="camera" type="button" class="call-control secondary" hidden><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 6-4v12l-6-4"/></svg><span>摄像头开</span></button>
+          <button id="mute" type="button" class="call-control secondary" hidden><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/><path class="off-slash" d="M3 3l18 18" stroke-width="2.3"/></svg><span>麦克风开</span></button>
+          <button id="camera" type="button" class="call-control secondary" hidden><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 6-4v12l-6-4"/><path class="off-slash" d="M3 3l18 18" stroke-width="2.3"/></svg><span>摄像头开</span></button>
           <button id="flip" type="button" class="call-control secondary" hidden><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10a9 9 0 0 1 16-4l2 3m0-6v6h-6M21 14a9 9 0 0 1-16 4l-2-3m0 6v-6h6"/></svg><span>切换镜头</span></button>
           <button id="callFullscreen" type="button" class="call-control secondary" aria-pressed="false" hidden><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg><span>全屏</span></button>
           <button id="hangup" type="button" class="call-control danger" hidden><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M2 14c2-7 18-7 20 0l-2 3-5-2v-3H9v3l-5 2Z"/></svg><span>挂断</span></button>
@@ -131,11 +134,43 @@
         <p id="empty" class="empty"><img src="/hello.svg" width="196" height="136" alt=""><strong>这里还很安静</strong><span>发送第一条消息，打个招呼吧</span></p>
       </section>
       <div class="chat-hints">
-        <button id="unread" class="unread-pill" type="button" aria-controls="messages" hidden>有新消息 · 回到底部 ↓</button>
+        <button id="unread" class="unread-pill" type="button" aria-controls="messages" hidden>
+          <span id="unreadCount"></span>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M12 4v16m-7-7 7 7 7-7"/></svg>
+        </button>
         <div id="typing" class="typing" role="status" aria-live="polite" hidden></div>
       </div>
-      <section id="uploadStatus" class="upload-status" aria-live="polite" hidden></section>
-      <section id="recorder" class="recorder" aria-label="语音录制控制" hidden><span class="record-indicator" aria-hidden="true"></span><span id="recordTime">00:00</span><audio id="recordPreview" controls hidden></audio><button id="stopRecord" type="button">停止</button><button id="sendRecord" type="button" hidden>发送语音</button><button id="cancelRecord" type="button" class="secondary">取消</button></section>
+      <section id="uploadStatus" class="upload-status" aria-label="附件上传" hidden>
+        <span class="upload-symbol" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 16V3m-5 5 5-5 5 5M4 14v4a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-4"/>
+          </svg>
+        </span>
+        <div class="upload-info">
+          <div class="upload-file"><strong id="uploadName" dir="auto"></strong><span id="uploadPercent"></span></div>
+          <progress id="uploadProgress" max="100" aria-label="上传进度"></progress>
+          <div class="upload-summary"><span id="uploadLabel" role="status"></span><span id="uploadSize"></span></div>
+        </div>
+        <div class="upload-actions">
+          <button id="retryUpload" type="button" hidden>重试</button>
+          <button id="cancelUpload" type="button" class="secondary">取消</button>
+        </div>
+      </section>
+      <section id="recorder" class="recorder" aria-label="语音录制控制" hidden>
+        <div class="record-summary">
+          <span class="record-indicator" aria-hidden="true"></span>
+          <span id="recordLabel" role="status">正在录音</span>
+          <span id="recordTime" role="timer">00:00</span>
+        </div>
+        <audio id="recordPreview" aria-label="试听录音" controls hidden></audio>
+        <div class="record-actions">
+          <button id="cancelRecord" type="button" class="secondary">取消</button>
+          <button id="stopRecord" type="button">
+            <svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16"><rect fill="currentColor" x="2" y="2" width="12" height="12" rx="3"/></svg>停止
+          </button>
+          <button id="sendRecord" type="button" hidden>发送语音</button>
+        </div>
+      </section>
       <div id="replyDraft" class="reply-draft" hidden><div><small id="replyName"></small><p id="replyText"></p></div><button id="cancelReply" class="icon-button" aria-label="取消回复" type="button">×</button></div>
       <div class="composer-wrap">
         <span id="messageHint" class="visually-hidden">按 Enter 发送，Shift + Enter 换行。</span>
@@ -146,7 +181,15 @@
         <button type="button" id="record" class="icon-button" aria-label="录制语音" title="录制语音"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="3" width="8" height="12" rx="4"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6"/></svg></button>
         <button type="submit" id="send" class="icon-button" aria-label="发送消息" disabled hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 15-8-5 16-3-6-7-2Z"/><path d="m12 14 8-10"/></svg></button>
         </form>
-        <div id="emojiPicker" class="emoji-picker popover" role="group" aria-label="选择表情" hidden></div>
+        <div id="emojiPicker" class="emoji-picker popover" role="group" aria-label="选择表情" hidden>
+          <nav id="emojiCategories" aria-label="表情分类">
+            <button type="button" data-group="all" aria-pressed="true">全部</button>
+            <button type="button" data-group="faces" aria-pressed="false">表情</button>
+            <button type="button" data-group="hands" aria-pressed="false">互动</button>
+            <button type="button" data-group="objects" aria-pressed="false">生活</button>
+          </nav>
+          <div id="emojiGrid" aria-label="表情列表" role="group"></div>
+        </div>
       </div>
       <footer hidden><span id="identity"></span></footer>
     </main>
@@ -162,7 +205,15 @@
   </dialog>
   <dialog id="private" class="modal-dialog" aria-labelledby="privateTitle"><form id="privateForm"><div class="dialog-symbol" aria-hidden="true">⌑</div><div class="eyebrow">请仅向信任的人分享口令</div><h2 id="privateTitle">新建群聊</h2><label id="roomLabel">群聊名称<input id="roomInput" maxlength="80" autocomplete="off"></label><label>群聊口令<input id="password" type="password" maxlength="128" autocomplete="new-password" required></label><p id="privateError" class="error" role="alert"></p><div class="dialog-actions"><button id="privateCancel" type="button" class="secondary">取消</button><button type="submit" class="primary-action">继续</button></div></form></dialog>
   <dialog id="lightbox" class="lightbox-dialog" aria-label="媒体预览"><button id="closeLightbox" class="icon-button lightbox-close" type="button" aria-label="关闭媒体预览">×</button><img id="fullImage" alt="放大的聊天图片" hidden><video id="fullVideo" controls playsinline hidden></video></dialog>
-  <div id="messageMenu" class="message-menu popover" role="menu" aria-label="消息操作" hidden><div id="quickReplies" role="group" aria-label="表情回复"></div><button id="copyMessage" role="menuitem" type="button">复制</button><button id="forwardMessage" type="button" role="menuitem">转发</button><button id="replyMessage" role="menuitem" type="button">回复</button><button id="deleteMessage" role="menuitem" type="button">删除</button></div>
+  <div id="messageMenu" class="message-menu popover" role="menu" aria-label="消息操作" hidden>
+    <div id="quickReplies" role="group" aria-label="表情回复"></div>
+    <button id="copyMessage" type="button" role="menuitem"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M16 5a2 2 0 0 0-2-2H6a3 3 0 0 0-3 3v8a2 2 0 0 0 2 2"/></svg>复制</button>
+    <button id="forwardMessage" type="button" role="menuitem"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m13 4 8 7-8 7v-4c-5 0-8 2-10 5 0-7 3-11 10-11Z"/></svg>转发</button>
+    <button id="replyMessage" type="button" role="menuitem"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m11 4-8 7 8 7v-4c5 0 8 2 10 5 0-7-3-11-10-11Z"/></svg>回复</button>
+    <button id="deleteMessage" type="button" role="menuitem"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M9 6V3h6v3M6 6l1 13a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-13M10 10v7m4-7v7"/></svg>删除</button>
+  </div>
+  <template id="fileGlyph"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z M14 3v6h6M12 11v6m-3-3 3 3 3-3"/></svg></template>
+  <template id="audioGlyph"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4"/></svg></template>
   <dialog id="forwardDialog" class="modal-dialog" aria-labelledby="forwardTitle">
     <form id="forwardForm">
       <h2 id="forwardTitle">转发文字</h2>
@@ -177,14 +228,27 @@
   <dialog id="deleteDialog" class="modal-dialog" aria-labelledby="deleteTitle" aria-describedby="deleteHint"><h2 id="deleteTitle">删除这条消息？</h2><p id="deleteHint">删除后，会话里的所有人都将无法再查看这条消息。</p><div class="dialog-actions"><button id="cancelDelete" type="button">取消</button><button id="confirmDelete" type="button" class="primary-action">删除消息</button></div></dialog>
   <dialog id="searchDialog" class="modal-dialog search-dialog" aria-labelledby="searchTitle">
     <form id="searchForm" role="search">
-      <div class="eyebrow">当前会话</div>
-      <h2 id="searchTitle">搜索消息</h2>
-      <label>关键词<input id="searchInput" type="search" maxlength="80" autocomplete="off" placeholder="文字或文件名" required></label>
+      <div class="search-heading">
+        <div><h2 id="searchTitle">搜索消息</h2><p id="searchScope"></p></div>
+        <button id="searchClose" class="icon-button" type="button" aria-label="关闭搜索" title="关闭搜索">
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"><path d="m6 6 12 12M6 18 18 6"/></svg>
+        </button>
+      </div>
+      <div class="search-query">
+        <label>
+          <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.9"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+          <input id="searchInput" aria-label="关键词" type="search" maxlength="80" autocomplete="off" enterkeyhint="search" placeholder="文字或文件名" required>
+        </label>
+        <button type="submit" id="searchSubmit" class="primary-action">搜索</button>
+      </div>
       <p id="searchError" class="error" role="alert"></p>
-      <div class="dialog-actions"><button id="searchClose" class="secondary" type="button">关闭</button><button type="submit" class="primary-action">搜索</button></div>
     </form>
-    <div id="searchResults" class="search-results"></div>
-    <p id="searchEmpty" class="search-empty" hidden>没有找到匹配的消息</p>
+    <div id="searchSummary" role="status" aria-live="polite"></div>
+    <div id="searchResults" class="search-results" aria-label="匹配的消息"></div>
+    <div id="searchEmpty" class="side-placeholder" hidden>
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.7"><path d="M3 6a3 3 0 0 1 3-3h11a3 3 0 0 1 3 3v2M3 6v14l4-3h2"/><circle cx="15" cy="14" r="4"/><path d="m18 17 4 4"/></svg>
+      <strong>没有找到匹配的消息</strong><span>换个关键词试试</span>
+    </div>
   </dialog>
   <dialog id="liveDialog" class="modal-dialog live-dialog" aria-labelledby="liveTitle">
     <div class="live-heading">

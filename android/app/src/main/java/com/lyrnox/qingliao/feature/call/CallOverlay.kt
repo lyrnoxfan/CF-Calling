@@ -1,6 +1,15 @@
 package com.lyrnox.qingliao.feature.call
 
 import android.os.SystemClock
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -46,8 +55,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -101,7 +108,7 @@ fun CallOverlay(
             ParticipantGrid(
                 tiles,
                 Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
-                    .padding(top = if (compact) 42.dp else 62.dp, bottom = if (compact) 86.dp else 118.dp),
+                    .padding(top = if (compact) 42.dp else 62.dp, bottom = if (compact) 94.dp else 132.dp),
             )
         } else if (hasVideo) {
             val remote = videos.first()
@@ -154,7 +161,8 @@ fun CallOverlay(
             Box(
                 Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = if (compact) 44.dp else 62.dp, end = 14.dp)
                     .size(width = if (compact) 80.dp else 108.dp, height = if (compact) 96.dp else 148.dp)
-                    .clip(RoundedCornerShape(14.dp)),
+                    .clip(RoundedCornerShape(22.dp))
+                    .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(22.dp)),
             ) {
                 CallVideoView(
                     track = localTrack,
@@ -195,11 +203,14 @@ fun CallOverlay(
 
         // 底部控制
         Row(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
-                .navigationBarsPadding()
-                .padding(horizontal = 12.dp)
-                .padding(top = if (compact) 6.dp else 24.dp, bottom = if (compact) 6.dp else 22.dp),
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                .padding(horizontal = 14.dp, vertical = if (compact) 4.dp else 14.dp)
+                .widthIn(max = if (finished) 142.dp else if (state.kind == "video") 380.dp else 276.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(32.dp))
+                .background(Color(0xE311252B))
+                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(32.dp))
+                .padding(vertical = if (compact) 5.dp else 12.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -293,21 +304,35 @@ private fun CallControlButton(
     onClick: () -> Unit,
 ) {
     val compact = LocalConfiguration.current.screenHeightDp < 480
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scaleFeedback = animateFloatAsState(
+        if (pressed) 0.91f else 1f, spring(dampingRatio = 0.78f, stiffness = 690f), label = "通话按钮反馈",
+    )
+    val fill by animateColorAsState(
+        when {
+            danger -> Color(0xFFD83452)
+            active -> Color(0xFF354B50)
+            else -> Color(0xFFE5F6F0)
+        },
+        tween(170), label = "通话按钮背景",
+    )
+    val tint by animateColorAsState(
+        if (active || danger) Color.White else Color(0xFF163735),
+        tween(170), label = "通话图标颜色",
+    )
+    Column(
+        modifier = Modifier.widthIn(min = 68.dp, max = 92.dp).clip(RoundedCornerShape(22.dp))
+            .clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Box(
-            Modifier.size(if (compact) 48.dp else 58.dp).clip(CircleShape)
-                .background(
-                    when {
-                        danger -> Color(0xFFCE3550)
-                        active -> Color.White.copy(alpha = 0.18f)
-                        else -> Color(0xFFE5F6F0)
-                    }
-                )
-                .clickable(role = Role.Button, onClick = onClick)
-                .semantics { contentDescription = label },
+            Modifier.size(if (compact) 48.dp else 56.dp)
+                .graphicsLayer { scaleX = scaleFeedback.value; scaleY = scaleFeedback.value }
+                .clip(CircleShape)
+                .background(fill),
             contentAlignment = Alignment.Center,
         ) {
-            val tint = if (active || danger) Color.White else Color(0xFF163735)
             Canvas(Modifier.size(26.dp)) {
                 val line = Stroke(width = 1.8f, cap = StrokeCap.Round)
                 scale(size.width / 24f, pivot = Offset.Zero) {
@@ -337,7 +362,7 @@ private fun CallControlButton(
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text(label, color = Color.White.copy(alpha = 0.86f), fontSize = 12.sp)
+        Text(label, color = Color.White.copy(alpha = 0.9f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

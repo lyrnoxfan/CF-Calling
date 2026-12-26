@@ -40,13 +40,17 @@ export function workspace({api,openRoom,closeDrawer,onExpired}){
     icon.append($(record.kind==='video'?'videoCall':'audioCall').querySelector('svg').cloneNode(true));
     label.className='recent-label';
     row.type='button';row.className='nav-item recent-room';
+    row.dataset.kind=record.kind;
     name.textContent=record.name||'私人会话 · '+record.roomId.slice(-6);
     const joined=new Date(record.joined);
-    const stamp=joined.toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
+    const stamp=document.createElement('time');
+    stamp.dateTime=joined.toISOString();
+    stamp.title=joined.toLocaleString('zh-CN');
+    stamp.textContent=joined.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false});
     const elapsed=Math.max(0,Math.floor((record.leftAt-record.joined)/1000));
     const duration=record.leftAt==null?'尚未结束':Math.floor(elapsed/60)+'分'+elapsed%60+'秒';
-    detail.textContent=(record.outgoing?'发起':'加入')+' · '+stamp+' · '+duration;
-    label.append(name,detail);row.append(icon,label);
+    detail.textContent=(record.outgoing?'发起':'加入')+(record.kind==='video'?'视频':'语音')+' · '+duration;
+    label.append(name,detail);row.append(icon,label,stamp);
     row.onclick=()=>{closeDrawer();inbox();openRoom(record.roomId)};
     return row
   }
@@ -56,8 +60,29 @@ export function workspace({api,openRoom,closeDrawer,onExpired}){
     for(const chip of chips)chip.setAttribute('aria-pressed',String(chip.dataset.kind===kind));
     if(!records)return;
     const target=$('callRows'),visible=records.filter(call=>kind==='all'||call.kind===kind);
-    target.replaceChildren(...visible.map(rowFor));
-    if(!visible.length)target.textContent=records.length?'没有匹配的通话':'当前身份暂无通话记录'
+    const days=new Map(),today=new Date(),yesterday=new Date();
+    yesterday.setDate(today.getDate()-1);
+    for(const item of visible){
+      const date=new Date(item.joined),key=date.toDateString();
+      if(!Number.isFinite(date.getTime()))continue;
+      if(!days.has(key)){
+        const section=document.createElement('section'),heading=document.createElement('h3');
+        heading.className='side-title';
+        heading.textContent=key===today.toDateString()?'今天':key===yesterday.toDateString()?'昨天':
+          date.toLocaleDateString('zh-CN',{month:'long',day:'numeric'});
+        section.append(heading);days.set(key,section)
+      }
+      days.get(key).append(rowFor(item))
+    }
+    target.replaceChildren(...days.values());
+    if(!days.size){
+      const empty=document.createElement('div'),caption=document.createElement('strong');
+      empty.className='side-placeholder';
+      const icon=$(kind==='video'?'videoCall':'audioCall').querySelector('svg').cloneNode(true);
+      caption.textContent=records.length?'没有匹配的通话':'近 7 天没有通话';
+      empty.append(icon,caption);
+      target.append(empty)
+    }
   }
   for(const chip of chips)chip.onclick=()=>{kind=chip.dataset.kind;filterCalls()};
   async function loadCalls(){

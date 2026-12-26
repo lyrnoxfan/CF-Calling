@@ -6,6 +6,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -212,9 +213,13 @@ fun ConversationRowItem(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .padding(horizontal = 12.dp, vertical = 3.dp)
             .clip(RoundedCornerShape(21.dp))
             .background(background)
+            .then(
+                if (selected) Modifier.border(1.dp, colors.primary.copy(alpha = 0.24f), RoundedCornerShape(21.dp))
+                else Modifier
+            )
             .semantics {
                 this.selected = selected
                 stateDescription = when (conversation.kind) {
@@ -232,13 +237,14 @@ fun ConversationRowItem(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box {
-            Avatar(conversation.name, 48.dp)
+            Avatar(conversation.name, 50.dp)
             if (conversation.kind == "room" || conversation.kind == "lobby") {
                 Surface(
                     shape = CircleShape,
                     color = colors.primary,
                     modifier = Modifier
-                        .size(20.dp)
+                        .size(22.dp)
+                        .border(2.dp, background, CircleShape)
                         .align(Alignment.BottomEnd)
                         .clearAndSetSemantics {},
                 ) {
@@ -290,7 +296,7 @@ fun ConversationRowItem(
             )
         }
         Spacer(Modifier.width(8.dp))
-        Column(horizontalAlignment = Alignment.End) {
+        Column(Modifier.align(Alignment.Top), horizontalAlignment = Alignment.End) {
             Text(
                 text = homeConversationTime(conversation.time),
                 style = MaterialTheme.typography.labelMedium,

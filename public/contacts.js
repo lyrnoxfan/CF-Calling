@@ -29,10 +29,15 @@ export function contacts({api,openRoom,onExpired}){
         const row=node(friend?'button':'div','contact-row'+(friend?' nav-item':''));
         const label=node('span','recent-label');
         label.append(node('strong','',link.nickname),node('small','','#'+link.tag));
-        row.append(node('span','tile-avatar',Array.from(link.nickname)[0]||'友'),label);
+        const avatar=node('span','tile-avatar',Array.from(link.nickname)[0]?.toUpperCase()||'友');
+        avatar.dataset.tone='direct';
+        avatar.setAttribute('aria-hidden','true');
+        row.append(avatar,label);
         if(friend){
           row.type='button';
-          row.append(node('span','contact-arrow','›'));
+          const arrow=node('span','contact-arrow','›');
+          arrow.setAttribute('aria-hidden','true');
+          row.append(arrow);
           row.onclick=()=>openRoom(link.roomId)
         }else{
           const actions=node('span','contact-actions');
@@ -44,7 +49,8 @@ export function contacts({api,openRoom,onExpired}){
       }
     }
     if(!rows.childElementCount){
-      const empty=node('div','contacts-empty');
+      const empty=node('div','contacts-empty side-placeholder');
+      empty.append($(query?'chatSearch':'contactsTab').querySelector('svg').cloneNode(true));
       empty.append(node('strong','',query?'没有找到联系人':'还没有好友'),
         node('p','',query?'试试昵称或编号':'交换私聊码，对方同意后即可开始聊天。'));
       rows.append(empty)

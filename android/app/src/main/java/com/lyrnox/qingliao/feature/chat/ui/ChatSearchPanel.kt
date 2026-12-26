@@ -16,10 +16,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.core.tween
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -116,26 +116,22 @@ fun ChatSearchPanel(
             }
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(bottom = 12.dp),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 itemsIndexed(
                     items = results,
                     key = { _, hit ->
                         hit.id.ifBlank { "hit:${hit.createdAt}:${hit.snippet.hashCode()}" }
                     },
-                ) { index, hit ->
+                ) { _, hit ->
                     ChatSearchResultRow(
                         hit = hit,
                         query = trimmed,
                         palette = palette,
+                        modifier = Modifier.animateItem(fadeInSpec = tween(150), placementSpec = tween(220)),
                         onClick = { onOpen(hit) },
                     )
-                    if (index < results.lastIndex) {
-                        HorizontalDivider(
-                            color = palette.divider,
-                            modifier = Modifier.padding(start = 64.dp, end = 16.dp),
-                        )
-                    }
                 }
                 item(key = "search-footer") {
                     when {
@@ -197,19 +193,21 @@ private fun ChatSearchResultRow(
     hit: ChatSearchHitUi,
     query: String,
     palette: ChatPalette,
+    modifier: Modifier,
     onClick: () -> Unit,
 ) {
     val displayName = hit.nickname.ifBlank { if (hit.mine) "我" else "匿名" }
     val snippet = hit.snippet.ifBlank { defaultSearchSnippet(hit) }
     val mediaPrefix = searchMediaPrefix(hit.kind)
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surface)
             .clickable(onClickLabel = "跳转到该消息", role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 13.dp, vertical = 14.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        ChatAvatar(name = displayName, size = 36.dp, palette = palette)
+        ChatAvatar(name = displayName, size = 39.dp, palette = palette)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -234,16 +232,17 @@ private fun ChatSearchResultRow(
                 }
             }
             if (mediaPrefix != null) {
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(6.dp))
                 Text(
-                    text = mediaPrefix + hit.filename,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = palette.topBarMuted,
+                    text = mediaPrefix,
+                    modifier = Modifier.clip(RoundedCornerShape(7.dp)).background(palette.unreadPillBg)
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.unreadPillText,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            Spacer(Modifier.height(3.dp))
+            Spacer(Modifier.height(5.dp))
             Text(
                 text = highlightQuery(snippet, query, palette.searchHighlight),
                 style = MaterialTheme.typography.bodyMedium,
@@ -256,16 +255,16 @@ private fun ChatSearchResultRow(
 }
 
 private fun searchMediaPrefix(kind: String): String? = when (kind) {
-    "image" -> "[图片] "
-    "video" -> "[视频] "
-    "audio" -> "[语音] "
-    "file" -> "[文件] "
+    "image" -> "图片"
+    "video" -> "视频"
+    "audio" -> "语音"
+    "file" -> "文件"
     else -> null
 }
 
 private fun defaultSearchSnippet(hit: ChatSearchHitUi): String {
     val prefix = searchMediaPrefix(hit.kind)
-    if (prefix != null) return prefix + hit.filename.ifBlank { "附件" }
+    if (prefix != null) return hit.filename.ifBlank { "附件" }
     if (hit.kind == "system") return hit.snippet.ifBlank { "系统消息" }
     return hit.filename.ifBlank { "（无文字内容）" }
 }
@@ -283,7 +282,7 @@ private fun SearchHintState(
         verticalArrangement = Arrangement.Center,
     ) {
         Box(
-            modifier = Modifier.size(68.dp).clip(CircleShape).background(palette.unreadPillBg),
+            modifier = Modifier.size(74.dp).clip(RoundedCornerShape(26.dp)).background(palette.unreadPillBg),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -326,7 +325,7 @@ private fun SearchErrorState(
         verticalArrangement = Arrangement.Center,
     ) {
         Box(
-            modifier = Modifier.size(68.dp).clip(CircleShape).background(palette.errorContainer),
+            modifier = Modifier.size(74.dp).clip(RoundedCornerShape(26.dp)).background(palette.errorContainer),
             contentAlignment = Alignment.Center,
         ) {
             Icon(

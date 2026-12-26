@@ -35,7 +35,8 @@ export function createOutbox({send,delivered,container}){
     queueMicrotask(pump);
   }
   function status(item,label,waiting=true){
-    item.label.textContent=item.text+' · '+label;
+    item.box.className='pending'+(item.manual?' is-failed':waiting?' is-waiting':' is-sending');
+    item.label.textContent=label;
     item.retry.hidden=item.discard.hidden=!waiting;
   }
   async function submit(item){
@@ -88,8 +89,14 @@ export function createOutbox({send,delivered,container}){
     clear(){for(const item of items.values())remove(item)},
     enqueue(room,text){
       const box=document.createElement('div'),label=document.createElement('span');
+      const content=document.createElement('div'),actions=document.createElement('div');
       const retry=document.createElement('button'),discard=document.createElement('button');
       box.className='pending';
+      content.className='pending-text';
+      content.dir='auto';
+      content.textContent=text;
+      actions.className='pending-actions';
+      label.className='pending-status';
       retry.type=discard.type='button';
       retry.textContent='重试';discard.textContent='移除';
       const item={room,text,id:crypto.randomUUID(),box,label,retry,discard,attempt:0};
@@ -99,7 +106,8 @@ export function createOutbox({send,delivered,container}){
         pump();
       };
       discard.onclick=()=>remove(item);
-      box.append(label,retry,discard);
+      actions.append(label,retry,discard);
+      box.append(content,actions);
       items.set(item.id,item);
       container.append(box);
       status(item,navigator.onLine?'等待发送':'离线，联网后重试');

@@ -12,7 +12,14 @@ const HEART_INTERVAL=12000, LEASE_TIMEOUT=43000;
 function gather(pc,timeout=8000){if(pc.iceGatheringState==='complete')return Promise.resolve();return new Promise(resolve=>{const timer=setTimeout(done,timeout);function done(){clearTimeout(timer);pc.removeEventListener('icegatheringstatechange',on);resolve()}function on(){if(pc.iceGatheringState==='complete')done()}pc.addEventListener('icegatheringstatechange',on)})}
 function connected(pc,timeout=20000){if(pc.connectionState==='connected')return Promise.resolve();return new Promise((resolve,reject)=>{const timer=setTimeout(()=>finish(new Error('媒体连接超时，请检查网络或配置 TURN')),timeout);function finish(e){clearTimeout(timer);pc.removeEventListener('connectionstatechange',on);e?reject(e):resolve()}function on(){if(pc.connectionState==='connected')finish();if(['failed','closed'].includes(pc.connectionState))finish(new Error('媒体连接失败'))}pc.addEventListener('connectionstatechange',on)})}
 export class CallUI {
- constructor({post,notice,self,room,connected}){Object.assign(this,{post,notice,self,room});this.epoch=0;this.call=null;this.local=null;this.pub=null;this.sub=null;this.cap=null;this.joined=false;this.busy=false;this.syncing=false;this.again=false;this.subscribed=new Map();this.midMap=new Map();this.streams=new Map();this.retries=0;this.facing='user';// Idle rooms receive call-changed over WebSocket. Retain a slow reconciliation poll.
+ constructor({post,notice,self,room,connected,recording}){
+ Object.assign(this,{post,notice,self,room,recording});
+ this.epoch=0;this.call=null;this.local=null;this.pub=null;this.sub=null;this.cap=null;
+ this.joined=false;this.busy=false;this.syncing=false;this.again=false;
+ this.subscribed=new Map();this.midMap=new Map();this.streams=new Map();
+ this.retries=0;this.facing='user';
+ if($('foldCall'))$('foldCall').onclick=()=>this.fold(!this.folded);
+ // Idle rooms receive call-changed over WebSocket. Retain a slow reconciliation poll.
  this.poll=setInterval(()=>{
    if(navigator.onLine===false)return;
    if(!this.call&&connected?.()&&Date.now()-this.lastRefresh<60000)return;
@@ -72,12 +79,29 @@ export class CallUI {
    this.cleanup();this.call=null;this.draw();
    if(message)this.notice(message)
  }
+ fold(compact){
+   const toggle=$('foldCall');
+   if(!toggle)return;
+   this.folded=compact&&this.joined&&!this._fs;
+   $('callPanel').classList.toggle('is-folded',this.folded);
+   toggle.setAttribute('aria-expanded',String(!this.folded));
+   toggle.title=this.folded?'展开通话面板':'收起通话面板';
+   toggle.setAttribute('aria-label',toggle.title);
+   // Keep the media elements mounted and playing when the controls are compact.
+   $('videos').inert=this.folded
+ }
+ canUseMic(){
+   if(!this.recording?.())return true;
+   this.notice('请先停止录音，再接听或发起通话');
+   return false
+ }
  devices(){
    for(const [id,name,track] of [['mute','麦克风',this.local?.getAudioTracks()[0]],['camera','摄像头',this.local?.getVideoTracks()[0]]]){
      const button=$(id),available=!!track&&track.readyState!=='ended',enabled=available&&track.enabled;
      button.disabled=!available;
      button.setAttribute('aria-pressed',String(enabled));
      const span=button.querySelector('span:last-child'),value=name+(!available?'断开':enabled?'开':'关');
+     button.title=available?(enabled?'关闭':'打开')+name:value;
      if(span.textContent!==value)span.textContent=value
    }
  }
@@ -107,10 +131,11 @@ export class CallUI {
    $('mute').hidden=!this.joined;
    $('camera').hidden=$('flip').hidden=!this.joined||c.kind!=='video';
    $('callFullscreen').hidden=!this.joined||c.kind!=='video';
+   if($('foldCall'))$('foldCall').hidden=!this.joined||this._fs;
    if(this.joined)this.devices()
  }
  async start(kind,target){
-   if(this.busy)return;
+   if(this.busy||!this.canUseMic())return;
    if(this.call){this.notice('已有通话，请加入或等待结束');return}
    const epoch=this.epoch,room=this.room();
    this.busy=true;
@@ -123,7 +148,7 @@ export class CallUI {
    await this.join()
  }
  async join(preferences){
-   if(this.busy||this.joined||!this.call)return;
+   if(this.busy||this.joined||!this.call||!this.canUseMic())return;
    const epoch=this.epoch,room=this.room(),call=this.call;
    const stale=()=>epoch!==this.epoch;
    this.busy=true;this.status='正在准备设备';this.draw();
@@ -290,7 +315,7 @@ export class CallUI {
      stream.addTrack(event.track);
      video.srcObject=stream;
      video.play().catch(e=>{
-       if(this.sub===sub&&e.name==='NotAllowedError')this.notice('点击对方的播放按钮即可收听')
+       if(this.sub===sub&&e.name==='NotAllowedError'){this.fold(false);this.notice('点击对方的播放按钮即可收听')}
      })
    }else stream.addTrack(event.track);
    event.track.addEventListener('ended',()=>{
@@ -333,6 +358,7 @@ export class CallUI {
    this.closeSubscriber();this.resetSub=true;
    this.subFailures=(this.subFailures||0)+1;
    if(this.subFailures>3){
+     this.fold(false);
      this.manualRetry=true;
      this.receiverIssue='暂时无法接收对方的媒体'
    }else{
@@ -419,7 +445,7 @@ export class CallUI {
  cleanup(){
    this.epoch++;this.refreshTicket=null;this.cap=null;this.busy=false;this.connectedAt=undefined;
    this.flipping=false;this.syncing=false;this.recovering=false;this.again=false;
-   this.exitFullscreen();this.joined=false;
+   this.exitFullscreen();this.fold(false);this.joined=false;
    for(const timer of [this.heart,this.expiry,this.subRetry,this.pubRetry])clearTimeout(timer);
    clearInterval(this.timer);clearInterval(this.latencyTimer);
    this.beating?.abort();this.beating=null;this.session?.abort();this.session=null;
@@ -435,6 +461,6 @@ export class CallUI {
   toggleFullscreen(){const panel=$('callPanel');if(this._fs){this.exitFullscreen();return}this._fs=true;panel.classList.add('is-fullscreen');this._setFsLabel(true);const req=panel.requestFullscreen||panel.webkitRequestFullscreen;this._fsNative=false;if(req){try{const r=req.call(panel);if(r&&r.then)r.then(()=>{this._fsNative=true}).catch(()=>{});else this._fsNative=true}catch(e){}}}
   exitFullscreen(){const panel=$('callPanel');this._fs=false;this._fsNative=false;panel.classList.remove('is-fullscreen');this._setFsLabel(false);if((document.fullscreenElement||document.webkitFullscreenElement)===panel){try{const p=(document.exitFullscreen||document.webkitExitFullscreen)?.call(document);if(p&&p.catch)p.catch(()=>{})}catch(e){}}}
   _onFsChange(){if(!document.fullscreenElement&&!document.webkitFullscreenElement&&this._fs&&this._fsNative)this.exitFullscreen()}
-  _setFsLabel(on){const b=$('callFullscreen');if(!b)return;b.setAttribute('aria-pressed',on?'true':'false');const l=b.querySelector('span:last-child');if(l)l.textContent=on?'退出全屏':'全屏'}
+  _setFsLabel(on){if($('foldCall'))$('foldCall').hidden=on||!this.joined;const b=$('callFullscreen');if(!b)return;b.setAttribute('aria-pressed',on?'true':'false');const l=b.querySelector('span:last-child');if(l)l.textContent=on?'退出全屏':'全屏'}
  unload(){if(this.joined||this.busy)this.leave();else{this.cleanup();this.call=null;this.draw()}}
 }
