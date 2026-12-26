@@ -16,6 +16,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.lyrnox.qingliao.Conversation
+import com.lyrnox.qingliao.core.notification.QuietHours
+import com.lyrnox.qingliao.feature.settings.QuietHoursSettings
 import com.lyrnox.qingliao.HomeTab
 import com.lyrnox.qingliao.core.ui.QingliaoTheme
 import com.lyrnox.qingliao.feature.auth.AuthEvent
@@ -52,6 +54,24 @@ class ComposeUiTest {
 
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun quietHoursAreOptInAndShowBothEndpoints() {
+        composeRule.setContent {
+            QingliaoTheme(darkTheme = false) {
+                var hours by remember { mutableStateOf(QuietHours()) }
+                androidx.compose.foundation.layout.Column {
+                    QuietHoursSettings(hours) { hours = it }
+                }
+            }
+        }
+        composeRule.onNodeWithText("开始 22:00").assertDoesNotExist()
+        composeRule.onNodeWithText("定时免打扰").performClick()
+        composeRule.onNodeWithText("开始 22:00").assertIsDisplayed()
+        composeRule.onNodeWithText("结束 08:00").assertIsDisplayed()
+        composeRule.onNodeWithText("定时免打扰").performClick()
+        composeRule.onNodeWithText("开始 22:00").assertDoesNotExist()
+    }
 
     private fun sampleState(): HomeUiState {
         val lobby = Conversation(

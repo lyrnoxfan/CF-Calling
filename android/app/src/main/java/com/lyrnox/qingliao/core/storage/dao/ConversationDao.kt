@@ -4,11 +4,26 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import com.lyrnox.qingliao.core.storage.entity.ConversationEntity
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ConversationDao {
+    @Query("SELECT roomId FROM conversations WHERE roomId > :cursor AND roomId != 'lobby' AND muted = 0 AND archived = 0 ORDER BY roomId LIMIT 8")
+    suspend fun reminderIdsAfter(cursor: String): List<String>
+
+    @Query("SELECT roomId FROM conversations WHERE roomId <= :cursor AND roomId != 'lobby' AND muted = 0 AND archived = 0 ORDER BY roomId LIMIT :remaining")
+    suspend fun reminderIdsThrough(cursor: String, remaining: Int): List<String>
+
+    /** 按主键顺序轮转，最多读取八个房号。 */
+    @Transaction
+    suspend fun reminderBatch(cursor: String): List<String> {
+        val first = reminderIdsAfter(cursor)
+        if (first.size == 8 || cursor.isEmpty()) return first
+        return first + reminderIdsThrough(cursor, 8 - first.size)
+    }
+
     @Query(
         """
         SELECT * FROM conversations

@@ -213,3 +213,69 @@ test('background alerts are opt-in, private and only shown once for new incoming
   await page.locator('[data-id="end"]').waitFor({state:'attached'});
   assert.deepEqual(await page.evaluate(()=>window.alerts),[{title:'轻聊',body:'收到新消息',tag:'qingliao-chat'}]);
 });
+
+async function returnFromLobby(page){
+  await page.click('#menuToggle');await page.click('#lobby');
+  await page.getByText('历史-lobby').waitFor();
+  assert.equal(await page.inputValue('#messageText'),'');
+  await page.click('#menuToggle');
+  const recent=page.locator('#recentList button');
+  assert.equal(await recent.count(),1);
+  assert.equal(await recent.locator('.room-badge').textContent(),'草稿');
+  assert.equal(await recent.evaluate(e=>e.scrollWidth<=e.clientWidth),true);
+  await recent.click();
+}
+
+test('recent navigation restores a quote only after checking the room history',async t=>{
+  const {page}=await fixture(t);
+  await joinPrivate(page);
+  await page.locator('.bubble').click({button:'right'});await page.click('#replyMessage');
+  await page.fill('#messageText','继续编辑');
+  await returnFromLobby(page);
+  await page.locator('#replyText').filter({hasText:'历史-1234567890'}).waitFor();
+  assert.equal(await page.inputValue('#messageText'),'继续编辑');
+  await page.click('#cancelReply');
+  assert.equal(await page.inputValue('#messageText'),'继续编辑');
+});
+
+test('returning to a room keeps the body but drops a quote deleted while away',async t=>{
+  let visits=0;
+  const {page}=await fixture(t,async(path,route)=>{
+    if(path!=='/api/r/1234567890/history'||++visits===1)return false;
+    await route.fulfill({json:{messages:[{...message('1234567890',null),deleted:1}],next:null}});
+    return true;
+  });
+  await joinPrivate(page);
+  await page.locator('.bubble').click({button:'right'});await page.click('#replyMessage');
+  await page.fill('#messageText','保留正文');
+  await returnFromLobby(page);
+  await page.getByText('消息已删除',{exact:true}).waitFor();
+  assert.equal(await page.inputValue('#messageText'),'保留正文');
+  assert.equal(await page.isVisible('#replyDraft'),false);
+  assert.equal(await page.textContent('#replyText'),'');
+});
+
+test('recovery drains pending messages one request at a time and allows cancellation',async t=>{
+  const sent=[],release=Promise.withResolvers(),started=Promise.withResolvers();
+  const {page}=await fixture(t,async(path,route)=>{
+    if(!path.endsWith('/send'))return false;
+    const data=route.request().postDataJSON();
+    sent.push(data.text);
+    if(sent.length===1){started.resolve();await release.promise}
+    await route.fulfill({json:{message:{...message(data.clientId,data.text),mine:true}}});
+    return true;
+  });
+  await page.getByText('历史-lobby').waitFor();
+  await page.context().setOffline(true);
+  for(const text of ['第一条','撤销这条','第三条']){
+    await page.fill('#messageText',text);await page.click('#send');
+  }
+  await page.context().setOffline(false);
+  await started.promise;
+  try{
+    await page.locator('.pending').filter({hasText:'撤销这条'}).getByText('移除').click();
+    assert.deepEqual(sent,['第一条']);
+  }finally{release.resolve()}
+  await page.locator('.pending').first().waitFor({state:'detached'});
+  assert.deepEqual(sent,['第一条','第三条']);
+});

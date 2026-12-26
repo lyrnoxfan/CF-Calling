@@ -1006,11 +1006,9 @@ class ChatRepository(
             requireGuard(guard)
             val now = System.currentTimeMillis()
             // 迟到的历史快照也不能让已删除的内容重新出现在会话预览中。
-            val deletedIds = messageDao.deletedIds(roomId).toHashSet()
-            val entities = apiMessages.filter { it.id.isNotBlank() }.distinctBy { it.id }.map {
-                (if (it.id in deletedIds) it.copy(deleted = true) else it).toEntity(roomId)
-            }
-            if (entities.isNotEmpty()) messageDao.upsertAll(entities)
+            val entities = messageDao.upsertAllPreservingDeleted(
+                apiMessages.filter { it.id.isNotBlank() }.map { it.toEntity(roomId) },
+            )
             requireGuard(guard)
             for (effective in entities) {
                 requireGuard(guard)

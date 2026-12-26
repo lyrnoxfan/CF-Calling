@@ -28,8 +28,14 @@ internal fun ConversationEntity.withIncoming(
     )
 }
 
-/** 用稳定的房号顺序轮转，避免冷门房间永久排在本轮请求上限之后。 */
-internal fun reminderBatch(rooms: List<ConversationEntity>, after: String): List<String> {
-    val ids = rooms.filter { it.canNotify() }.map { it.roomId }.sorted()
-    return (ids.filter { it > after } + ids.filter { it <= after }).take(8)
+internal data class QuietHours(
+    val enabled: Boolean = false,
+    val start: Int = 22 * 60,
+    val end: Int = 8 * 60,
+) {
+    fun contains(minute: Int): Boolean = enabled && when {
+        start == end -> true
+        start < end -> minute in start until end
+        else -> minute >= start || minute < end
+    }
 }

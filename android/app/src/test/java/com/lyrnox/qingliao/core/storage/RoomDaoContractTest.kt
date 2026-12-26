@@ -93,6 +93,34 @@ class RoomDaoContractTest {
     )
 
     @Test
+    fun notificationRotationSkipsExcludedRoomsAndWrapsAtEight() = runBlocking {
+        val dao = db.conversationDao()
+        dao.upsertAll(listOf(conv("lobby"), conv("a", archived = true), conv("b").copy(muted = true)))
+        assertTrue(dao.reminderBatch("").isEmpty())
+        dao.upsertAll((1..9).map { conv("r$it") })
+        assertEquals((1..8).map { "r$it" }, dao.reminderBatch(""))
+        assertEquals(listOf("r9") + (1..7).map { "r$it" }, dao.reminderBatch("r8"))
+        dao.delete("r8")
+        assertEquals("r9", dao.reminderBatch("r8").first())
+        assertEquals("r1", dao.reminderBatch("r9").first())
+    }
+
+    @Test
+    fun lateHistoryIsScopedToRoomAndHandlesLargeBatches() = runBlocking {
+        val dao = db.messageDao()
+        dao.upsert(msg("1000", deleted = true))
+        val rows = dao.upsertAllPreservingDeleted(
+            (0..1000).map { msg(it.toString()) } + msg("1000", roomId = "r2") +
+                msg("5", deleted = true) + msg("5", text = "late"),
+        )
+        assertEquals(1002, rows.size)
+        assertEquals(2, rows.count { it.deleted })
+        assertTrue(rows.filter { it.deleted }.all { it.text.isEmpty() && it.filename.isEmpty() })
+        assertFalse(dao.getById("r2", "1000")!!.deleted)
+        assertEquals(listOf("5"), dao.deletedInBatch("r1", listOf("4", "5")))
+    }
+
+    @Test
     fun conversation_orderingAndArchivedFilter() = runBlocking {
         val dao = db.conversationDao()
         dao.upsertAll(

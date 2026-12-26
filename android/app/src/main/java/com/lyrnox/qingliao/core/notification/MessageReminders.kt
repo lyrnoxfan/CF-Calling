@@ -18,6 +18,7 @@ import androidx.work.WorkManager
 import com.lyrnox.qingliao.MainActivity
 import com.lyrnox.qingliao.R
 import com.lyrnox.qingliao.core.storage.AppPreferences
+import java.time.LocalTime
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -30,6 +31,17 @@ class MessageReminders(private val context: Context, private val account: AppPre
     var cursor: String
         get() = prefs.getString("cursor", "").orEmpty()
         set(value) { prefs.edit().putString("cursor", value).apply() }
+
+    internal var quietHours: QuietHours
+        get() = QuietHours(
+            prefs.getBoolean("quiet", false),
+            prefs.getInt("quietStart", 22 * 60),
+            prefs.getInt("quietEnd", 8 * 60),
+        )
+        set(value) {
+            prefs.edit().putBoolean("quiet", value.enabled)
+                .putInt("quietStart", value.start).putInt("quietEnd", value.end).apply()
+        }
 
     fun enabled(owner: String = account.identity()) =
         owner.isNotBlank() && !account.explicitSignOut() && owner == account.identity() &&
@@ -67,6 +79,7 @@ class MessageReminders(private val context: Context, private val account: AppPre
     @Synchronized
     fun show(roomId: String, owner: String) {
         if (foreground || !enabled(owner) || !permitted()) return
+        if (quietHours.contains(LocalTime.now().toSecondOfDay() / 60)) return
         if (Build.VERSION.SDK_INT >= 33 &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return

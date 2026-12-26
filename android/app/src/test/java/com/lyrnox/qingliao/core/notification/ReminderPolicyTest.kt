@@ -34,15 +34,20 @@ class ReminderPolicyTest {
         val excluded = listOf(room.copy(roomId = "lobby"), room.copy(archived = true), room.copy(muted = true))
         for (item in excluded) assertNull(item.withIncoming(page, "me", 40, 45))
         assertNull(room.withIncoming(page, "", 40, 45))
-        assertEquals(emptyList<String>(), reminderBatch(excluded, ""))
     }
 
     @Test
-    fun rotatesRoomRequestsWithBoundedBatch() {
-        val rooms = (1..9).map { room.copy(roomId = "r$it") }
-        val first = reminderBatch(rooms, "")
-        assertEquals(8, first.size)
-        assertEquals("r9", reminderBatch(rooms.reversed(), first.last()).first())
-        assertEquals("r1", reminderBatch(rooms, "r9").first())
+    fun quietHoursRespectBoundariesAndMidnight() {
+        val overnight = QuietHours(enabled = true)
+        assertFalse(QuietHours().contains(0))
+        assertEquals(true, overnight.contains(22 * 60))
+        assertEquals(true, overnight.contains(0))
+        assertFalse(overnight.contains(8 * 60))
+        assertFalse(overnight.contains(21 * 60 + 59))
+        val daytime = QuietHours(true, 720, 780)
+        assertEquals(true, daytime.contains(779))
+        assertFalse(daytime.contains(780))
+        assertFalse(daytime.contains(0))
+        assertEquals(true, QuietHours(true, 600, 600).contains(0))
     }
 }

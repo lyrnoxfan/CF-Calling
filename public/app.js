@@ -27,8 +27,8 @@ function nearBottom(){const e=$('messages');return e.scrollHeight-e.scrollTop-e.
 let sessionId;
 function identity(){
   if(sessionId&&sessionId!==self.id){
-    outbox.clear();drafts.clear();visited.clear();clearReply();closeMessageMenu();
-    $('messageText').value='';$('messageText').oninput();
+    outbox.clear();drafts.clear();visited.clear();renderRecent();clearReply();closeMessageMenu();
+    $('messageText').readOnly=false;$('messageText').value='';$('messageText').oninput();
   }
   sessionId=self.id; $('identity').textContent=identityLabel(self.nickname,self.id)+' · 匿名会话';$('nickname').value=self.nickname }
 function newEl(tag,cls,value){const e=document.createElement(tag);if(cls)e.className=cls;if(value!==undefined)e.textContent=value;return e}
@@ -105,6 +105,48 @@ let loaded=false,olderRequest=null,syncRequest=null,entryRequest=null;
 let attempts=0,openTimer,syncRetry;
 const drafts=new Map(),pendingDeletes=new Set();
 const visited=new Map();
+function renderRecent(){
+  const list=$('recentList');
+  list.replaceChildren();
+  for(const [id,name] of [...visited].reverse()){
+    if(id==='lobby')continue;
+    const item=newEl('button','nav-item recent-room'),label=newEl('span','recent-label');
+    item.type='button';
+    label.append(newEl('strong','',name),newEl('small','',id));
+    item.append(label);
+    if(id===room){
+      item.classList.add('is-current');
+      item.setAttribute('aria-current','page');
+    }else{
+      const pending=outbox.count(id);
+      if(pending||drafts.has(id))item.append(newEl('small','room-badge',pending?pending+' 条待发':'草稿'));
+    }
+    item.onclick=()=>{closeDrawer();if(room!==id)switchRoom(id)};
+    list.append(item)
+  }
+  $('recentRooms').hidden=!list.childElementCount
+}
+function restoreDraft(){
+  const draft=drafts.get(room);
+  if(!draft)return;
+  drafts.delete(room);
+  const input=$('messageText');
+  input.readOnly=false;input.value=draft.text;
+  if(draft.replyId){
+    restoringReply=draft.replyId;
+    $('replyName').textContent='正在核对引用';
+    $('replyText').textContent='等待同步消息…';
+    $('replyDraft').hidden=false;
+  }
+  input.oninput()
+}
+function resolveReply(){
+  if(!restoringReply)return;
+  const source=messages.get(restoringReply);
+  clearReply();
+  if(!source||source.deleted){notice('原消息已删除或不在最近的历史中，已保留回复正文');return}
+  showReply(source)
+}
 const alerts=createAlerts($('backgroundAlerts'),notice);
 function postText(rid,text,clientId){
   return api('/api/r/'+rid+'/send',{method:'POST',body:JSON.stringify({text,clientId}),signal:AbortSignal.timeout(15000)});
@@ -188,7 +230,7 @@ async function resync(){
     let hasNew=false;
     for(const m of batch){if(!messages.has(m.id))hasNew=true;mergeMessage(m)}
     if(batch.length)renderMessages();
-    loaded=true;$('older').hidden=!next;
+    loaded=true;resolveReply();$('older').hidden=!next;
     if(stick)bottom();else{$('messages').scrollTop=top;if(hasNew)$('unread').hidden=false}
   }catch(e){
     if(task!==syncRequest)return;
@@ -283,7 +325,8 @@ async function enter(){
     $('roomCode').textContent='房号 '+room;$('roomCode').setAttribute('aria-label','房号 '+room+'，点击复制');
     localStorage.setItem('chat-room',room);
     const url=new URL(location.href);url.searchParams.set('room',room);window.history.replaceState({},'',url);
-    visited.set(room,b.room.name);outbox.activate(room);notice('');connect();call.refresh(b).catch(e=>notice(e.message));
+    visited.delete(room);visited.set(room,b.room.name);
+    notice('');restoreDraft();outbox.activate(room);connect();call.refresh(b).catch(e=>notice(e.message));
   }catch(e){
     if(entryRequest!==task)return;
     if(!e.status||e.status>=500||e.status===429)retryConnection();
@@ -296,13 +339,16 @@ async function switchRoom(rid){
   if(call.busy){notice('正在协商通话，请等待设备准备完成或失败后再切换房间');return}
   switching=true;
   try{
-    await call.leave();cancelUpload();cancelRecording();clearReply();closeMessageMenu();
+    await call.leave();cancelUpload();cancelRecording();closeMessageMenu();
     outbox.activate(null);alerts.close();
     $('forwardDialog').close();$('deleteDialog').close();
     if($('searchDialog').open)$('searchDialog').close();
     if($('lightbox').open)$('lightbox').close();
     const input=$('messageText');
-    if(input.value)drafts.set(room,input.value);else drafts.delete(room);
+    // Retain only the message id, not a copy of someone else's text.
+    const replyId=replying?.id||restoringReply;
+    if(input.value||replyId)drafts.set(room,{text:input.value,replyId});
+    clearReply();
     disconnect();roomGeneration++;room=rid;attempts=0;loaded=false;next=null;
     previewObserver?.disconnect();
     messages.clear();renderedMessages.clear();renderedDividers.clear();announcedMessages.clear();renderedOrder=[];
@@ -311,7 +357,7 @@ async function switchRoom(rid){
     $('roomName').textContent=rid==='lobby'?'公共大厅':'私人房间';
     $('searchInput').value='';$('searchResults').replaceChildren();
     $('replyText').textContent='';$('replyName').textContent='';deleting=null;
-    input.value=drafts.get(room)||'';input.oninput();
+    input.readOnly=drafts.has(room);input.value='';input.oninput();
   }finally{switching=false}
   await enter()
 }
@@ -328,11 +374,11 @@ function closeDrawer(){
   document.body.classList.remove('drawer-open');
   $('menuToggle').setAttribute('aria-expanded','false');$('menuToggle').setAttribute('aria-label','打开导航菜单');
 }
-$('count').onclick=()=>{const bar=document.querySelector('.memberbar'),open=bar.classList.toggle('members-open');$('count').setAttribute('aria-expanded',String(open))};$('menuToggle').onclick=()=>{const open=document.body.classList.toggle('drawer-open');$('menuToggle').setAttribute('aria-expanded',String(open));$('menuToggle').setAttribute('aria-label',open?'关闭导航菜单':'打开导航菜单')};$('drawerBackdrop').onclick=closeDrawer;$('newRoom').onclick=()=>{closeDrawer();openPrivate(true)};$('lobby').onclick=()=>{closeDrawer();switchRoom('lobby')};$('privateCancel').onclick=()=>{$('private').close();if(!privateCreate)switchRoom('lobby')};$('privateForm').onsubmit=async ev=>{ev.preventDefault();const button=ev.submitter;button.disabled=true;try{if(privateCreate){const r=await api('/api/rooms',{method:'POST',body:JSON.stringify({name:$('roomInput').value,password:$('password').value})});$('private').close();await switchRoom(r.id)}else{await post('join',{password:$('password').value});$('private').close();await enter()}}catch(e){$('privateError').textContent=e.message}finally{button.disabled=false}};
+$('count').onclick=()=>{const bar=document.querySelector('.memberbar'),open=bar.classList.toggle('members-open');$('count').setAttribute('aria-expanded',String(open))};$('menuToggle').onclick=()=>{renderRecent();const open=document.body.classList.toggle('drawer-open');$('menuToggle').setAttribute('aria-expanded',String(open));$('menuToggle').setAttribute('aria-label',open?'关闭导航菜单':'打开导航菜单')};$('drawerBackdrop').onclick=closeDrawer;$('newRoom').onclick=()=>{closeDrawer();openPrivate(true)};$('lobby').onclick=()=>{closeDrawer();switchRoom('lobby')};$('privateCancel').onclick=()=>{$('private').close();if(!privateCreate)switchRoom('lobby')};$('privateForm').onsubmit=async ev=>{ev.preventDefault();const button=ev.submitter;button.disabled=true;try{if(privateCreate){const r=await api('/api/rooms',{method:'POST',body:JSON.stringify({name:$('roomInput').value,password:$('password').value})});$('private').close();await switchRoom(r.id)}else{await post('join',{password:$('password').value});$('private').close();await enter()}}catch(e){$('privateError').textContent=e.message}finally{button.disabled=false}};
 $('rename').onclick=()=>{closeDrawer();$('entry').showModal()};$('entryForm').onsubmit=async ev=>{ev.preventDefault();ev.submitter.disabled=true;try{self=await api('/api/session',{method:'POST',body:JSON.stringify({nickname:$('nickname').value})});localStorage.setItem('chat-nickname',self.nickname);identity();$('entry').close();await enter()}catch(e){$('entryError').textContent=e.message}finally{ev.submitter.disabled=false}};
 $('share').onclick=async()=>{$('roomMore').hidden=true;$('moreToggle').setAttribute('aria-expanded','false');try{await navigator.clipboard.writeText(location.href);notice('房间链接已复制。私人房间仍需口令。')}catch{notice('复制失败，请复制地址栏中的链接')}};
 $('older').onclick=()=>history();$('messages').onscroll=()=>{if(nearBottom())$('unread').hidden=true;if($('messages').scrollTop<30&&next)history()};$('unread').onclick=bottom;$('closeLightbox').onclick=()=>{$('lightbox').close();$('fullImage').removeAttribute('src')};
-$('composer').onsubmit=ev=>{ev.preventDefault();const typed=$('messageText').value.trim();if(!typed)return;const value=replying?quoteOf(replying)+typed:typed;if(value.length>4000){notice('引用和消息合计不能超过 4000 字，请缩短后发送');return}clearReply();
+$('composer').onsubmit=ev=>{ev.preventDefault();const typed=$('messageText').value.trim();if(!typed)return;if(restoringReply){notice('引用正在同步，可取消引用后直接发送');return}const value=replying?quoteOf(replying)+typed:typed;if(value.length>4000){notice('引用和消息合计不能超过 4000 字，请缩短后发送');return}clearReply();
   outbox.enqueue(room,value);
   $('messageText').value='';$('messageText').oninput();bottom()
 };
@@ -374,8 +420,8 @@ window.addEventListener('pagehide',()=>{call.unload();cancelRecording();uploadTa
 function resume(){if(self&&!ws&&!entryRequest&&!$('entry').open&&!$('private').open)enter()}
 window.addEventListener('online',resume);
 window.addEventListener('pageshow',e=>{if(e.persisted)resume()});
-let menuMessage=null,menuAnchor=null,replying=null;
-function clearReply(){replying=null;$('replyDraft').hidden=true;$('messageText').maxLength=4000}
+let menuMessage=null,menuAnchor=null,replying=null,restoringReply=null;
+function clearReply(){replying=restoringReply=null;$('replyName').textContent=$('replyText').textContent='';$('replyDraft').hidden=true;$('messageText').maxLength=4000}
 function closeMessageMenu(){const anchor=menuAnchor;$('messageMenu').hidden=true;menuMessage=null;menuAnchor=null;return anchor}
 function openMessageMenu(m,anchor){menuMessage=m;menuAnchor=anchor;const menu=$('messageMenu');$('forwardMessage').hidden=$('copyMessage').hidden=m.kind!=='text';$('deleteMessage').hidden=!m.mine;menu.hidden=false;const r=anchor.getBoundingClientRect(),w=menu.offsetWidth,h=menu.offsetHeight;menu.style.left=Math.max(10,Math.min(innerWidth-w-10,r.left))+'px';menu.style.top=Math.max(10,Math.min(innerHeight-h-10,r.bottom+7))+'px';menu.querySelector('button:not([hidden])').focus()}
 let forwarding=null;
@@ -413,19 +459,23 @@ $('forwardForm').onsubmit=async ev=>{
   }
 };
 $('copyMessage').onclick=async()=>{const text=menuMessage?.text||'';try{await navigator.clipboard.writeText(text);notice('消息已复制')}catch{notice('复制失败，请选择消息文字后复制')}closeMessageMenu()};
-function startReply(emoji=''){
-  const input=$('messageText'),prefix=quoteOf(menuMessage);
+function showReply(source,emoji=''){
+  const input=$('messageText'),prefix=quoteOf(source);
   if(input.value.length+prefix.length+emoji.length>4000){
     closeMessageMenu();notice('引用和消息合计不能超过 4000 字，请先缩短草稿');return
   }
-  replying=menuMessage;
+  restoringReply=null;replying=source;
   $('replyName').textContent='回复 '+messageLabel(replying);
   $('replyText').textContent=prefix.slice(prefix.indexOf('：')+1).trim();
   $('replyDraft').hidden=false;
   input.maxLength=4000-prefix.length;
-  closeMessageMenu();
   if(emoji){input.value+=emoji;input.oninput()}
-  input.focus()
+}
+function startReply(emoji=''){
+  const source=menuMessage;
+  closeMessageMenu();
+  showReply(source,emoji);
+  $('messageText').focus()
 }
 $('replyMessage').onclick=()=>startReply();
 for(const emoji of ['👍','❤️','😂','👏','🎉']){
@@ -440,7 +490,7 @@ let deleting=null;$('deleteMessage').onclick=()=>{deleting=menuMessage;closeMess
 $('messageMenu').onkeydown=ev=>{const buttons=[...$('messageMenu').querySelectorAll('button:not([hidden])')];if(['ArrowDown','ArrowUp'].includes(ev.key)){ev.preventDefault();const i=buttons.indexOf(document.activeElement);buttons[(i+(ev.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length].focus()}if(ev.key==='Escape'){ev.preventDefault();closeMessageMenu()?.focus()}};
 $('joinRoomMore').onclick=()=>{$('roomMore').hidden=true;$('moreToggle').setAttribute('aria-expanded','false');$('joinRoomError').textContent='';$('joinRoomCode').value='';$('joinRoomPassword').value='';$('joinRoomDialog').showModal()};$('joinRoomCancel').onclick=()=>$('joinRoomDialog').close();$('joinRoomForm').onsubmit=async ev=>{ev.preventDefault();const code=$('joinRoomCode').value.trim(),password=$('joinRoomPassword').value;if(!/^[a-zA-Z0-9-]{1,80}$/.test(code)){$('joinRoomError').textContent='请输入有效的房号';return}ev.submitter.disabled=true;try{await api(`/api/r/${encodeURIComponent(code)}/join`,{method:'POST',body:JSON.stringify({password})});$('joinRoomDialog').close();await switchRoom(code)}catch(e){$('joinRoomError').textContent=e.message}finally{ev.submitter.disabled=false}};$('roomCode').onclick=async()=>{try{await navigator.clipboard.writeText(room);notice('房号已复制')}catch{notice('复制失败，请手动选择房号')}};
 $('moreToggle').onclick=()=>{const open=$('roomMore').hidden;$('roomMore').hidden=!open;$('moreToggle').setAttribute('aria-expanded',String(open))};$('createRoomMore').onclick=()=>{$('roomMore').hidden=true;$('moreToggle').setAttribute('aria-expanded','false');$('newRoom').click()};$('renameMore').onclick=()=>{$('roomMore').hidden=true;$('moreToggle').setAttribute('aria-expanded','false');$('rename').click()};
-for(const [emoji,asset] of referenceEmoji){const button=newEl('button','');button.type='button';button.setAttribute('aria-label','插入表情 '+emoji);const img=document.createElement('img');img.loading='lazy';img.src='/emoji-ref/'+asset;img.alt='';img.draggable=false;button.append(img);button.onclick=()=>{const input=$('messageText');input.setRangeText(emoji,input.selectionStart,input.selectionEnd,'end');input.oninput();input.focus();$('emojiPicker').hidden=true;$('emojiToggle').setAttribute('aria-expanded','false')};$('emojiPicker').append(button)}
+for(const [emoji,asset] of referenceEmoji){const button=newEl('button','');button.type='button';button.setAttribute('aria-label','插入表情 '+emoji);const img=document.createElement('img');img.loading='lazy';img.src='/emoji-ref/'+asset;img.alt='';img.draggable=false;button.append(img);button.onclick=()=>{const input=$('messageText');if(input.readOnly)return;if(input.value.length+emoji.length-input.selectionEnd+input.selectionStart>input.maxLength){notice('消息已达到字数上限');return}input.setRangeText(emoji,input.selectionStart,input.selectionEnd,'end');input.oninput();input.focus();$('emojiPicker').hidden=true;$('emojiToggle').setAttribute('aria-expanded','false')};$('emojiPicker').append(button)}
 $('emojiToggle').onclick=()=>{const open=$('emojiPicker').hidden;$('emojiPicker').hidden=!open;$('emojiToggle').setAttribute('aria-expanded',String(open))};
 document.addEventListener('pointerdown',ev=>{if(!$('messageMenu').contains(ev.target)&&!ev.target.closest('.bubble'))closeMessageMenu();if(!ev.target.closest('#roomMore,#moreToggle')){$('roomMore').hidden=true;$('moreToggle').setAttribute('aria-expanded','false')}if(!ev.target.closest('#emojiPicker,#emojiToggle')){$('emojiPicker').hidden=true;$('emojiToggle').setAttribute('aria-expanded','false')}});
 document.querySelector('.fileButton').onkeydown=ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();$('file').click()}};

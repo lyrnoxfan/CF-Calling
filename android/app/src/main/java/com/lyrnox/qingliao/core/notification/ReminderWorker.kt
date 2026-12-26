@@ -6,7 +6,6 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.lyrnox.qingliao.QingliaoApplication
 import com.lyrnox.qingliao.core.network.ApiException
-import kotlinx.coroutines.flow.first
 
 /** 复用现有 Cookie，仅访问仍有权限的会话，后台不创建身份、不自动重入房间。 */
 class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -19,7 +18,7 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
         fun allowed() = !reminders.foreground && reminders.enabled(owner) && reminders.enabledAt == since
         if (!allowed() || !reminders.permitted()) return Result.success()
         val dao = app.database.conversationDao()
-        val batch = reminderBatch(dao.observeActive().first(), reminders.cursor)
+        val batch = dao.reminderBatch(reminders.cursor)
         if (batch.isEmpty()) return Result.success()
         try {
             if (app.api.getSession()?.id != owner) return Result.success()

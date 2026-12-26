@@ -1,6 +1,6 @@
 # 轻聊 Qingliao
 
-[![Android](https://img.shields.io/badge/Android-2.1.0_preview-3DDC84?logo=android&logoColor=white)](docs/2.1.md)
+[![Android](https://img.shields.io/badge/Android-2.1.1_preview-3DDC84?logo=android&logoColor=white)](docs/2.1.md)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0.21-7F52FF?logo=kotlin&logoColor=white)](android/)
 [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?logo=cloudflare&logoColor=white)](src/)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -28,7 +28,7 @@
 
 ## 功能特性
 
-[2.1.0 预览版说明](docs/2.1.md)涵盖新版会话列表、快捷回复、文字转发、消息恢复和后台提醒。
+[2.1.1 预览版说明](docs/2.1.md)涵盖新版会话列表、快捷回复、文字转发、消息恢复和后台提醒。
 
 ### 账号与身份
 

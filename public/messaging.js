@@ -20,10 +20,19 @@ export function quoteOf(message){
 export function createOutbox({send,delivered,container}){
   const items=new Map();
   let active=null;
+  // Drain one room in insertion order. Never start a burst on reconnect.
+  const sending=new Set();
+  function pump(){
+    if(!active||sending.has(active)||!navigator.onLine)return;
+    for(const item of items.values()){
+      if(item.room===active&&!item.manual&&!item.timer){submit(item);break}
+    }
+  }
   function remove(item){
     clearTimeout(item.timer);
     items.delete(item.id);
     item.box.remove();
+    queueMicrotask(pump);
   }
   function status(item,label,waiting=true){
     item.label.textContent=item.text+' · '+label;
@@ -34,6 +43,7 @@ export function createOutbox({send,delivered,container}){
     clearTimeout(item.timer);
     if(!navigator.onLine){status(item,'离线，联网后重试');return}
     item.busy=true;
+    sending.add(item.room);
     status(item,'发送中',false);
     try{
       const result=await send(item.room,item.text,item.id);
@@ -48,19 +58,28 @@ export function createOutbox({send,delivered,container}){
       else{
         const seconds=(error.status===429?15:2)*2**item.attempt++;
         status(item,seconds+' 秒后重试');
-        item.timer=setTimeout(()=>submit(item),seconds*1000);
+        item.timer=setTimeout(()=>{
+          item.timer=null;
+          status(item,'等待发送');
+          pump();
+        },seconds*1000);
       }
-    }finally{item.busy=false}
+    }finally{item.busy=false;sending.delete(item.room);pump()}
   }
   return {
+    count(room){
+      let total=0;
+      for(const item of items.values())if(item.room===room)total++;
+      return total
+    },
     activate(room){
       active=room;
       container.replaceChildren();
       for(const item of items.values()){
         if(item.room!==active)continue;
         container.append(item.box);
-        if(!item.manual)submit(item);
       }
+      pump();
     },
     acknowledge(message){
       const item=items.get(message.client_id);
@@ -74,13 +93,17 @@ export function createOutbox({send,delivered,container}){
       retry.type=discard.type='button';
       retry.textContent='重试';discard.textContent='移除';
       const item={room,text,id:crypto.randomUUID(),box,label,retry,discard,attempt:0};
-      retry.onclick=()=>{item.attempt=0;item.manual=false;submit(item)};
+      retry.onclick=()=>{
+        clearTimeout(item.timer);item.timer=null;item.attempt=0;item.manual=false;
+        status(item,navigator.onLine?'等待发送':'离线，联网后重试');
+        pump();
+      };
       discard.onclick=()=>remove(item);
       box.append(label,retry,discard);
       items.set(item.id,item);
       container.append(box);
-      if(active===room)submit(item);
-      else status(item,'等待连接');
+      status(item,navigator.onLine?'等待发送':'离线，联网后重试');
+      pump();
     }
   }
 }
