@@ -79,10 +79,10 @@ fun chatPaletteFrom(scheme: ColorScheme): ChatPalette {
         incomingText = scheme.onSurface,
         incomingMeta = scheme.onSurfaceVariant,
         incomingLink = scheme.primary,
-        outgoingBubble = scheme.primary,
-        outgoingText = scheme.onPrimary,
-        outgoingMeta = scheme.onPrimary.copy(alpha = 0.88f),
-        outgoingLink = scheme.onPrimary,
+        outgoingBubble = scheme.primaryContainer,
+        outgoingText = scheme.onPrimaryContainer,
+        outgoingMeta = scheme.onPrimaryContainer.copy(alpha = 0.82f),
+        outgoingLink = scheme.onPrimaryContainer,
         deletedBubble = scheme.surfaceVariant.copy(alpha = 0.62f),
         deletedText = scheme.onSurfaceVariant,
         systemPill = scheme.surfaceContainerHigh.copy(alpha = 0.92f),
@@ -142,13 +142,13 @@ fun chatOnAvatarColor(background: Color, palette: ChatPalette): Color =
 
 /** 依据气泡所在组位置计算非对称圆角（Telegram 式分组气泡）。 */
 fun chatBubbleShape(mine: Boolean, position: BubblePosition): RoundedCornerShape {
-    val big = 18.dp
-    val small = 5.dp
+    val big = 21.dp
+    val small = 11.dp
     return if (mine) {
         RoundedCornerShape(
             topStart = big,
             topEnd = if (position == BubblePosition.FIRST || position == BubblePosition.SINGLE) big else small,
-            bottomEnd = if (position == BubblePosition.LAST || position == BubblePosition.SINGLE) 3.dp else small,
+            bottomEnd = if (position == BubblePosition.LAST || position == BubblePosition.SINGLE) 8.dp else small,
             bottomStart = big,
         )
     } else {
@@ -156,7 +156,7 @@ fun chatBubbleShape(mine: Boolean, position: BubblePosition): RoundedCornerShape
             topStart = if (position == BubblePosition.FIRST || position == BubblePosition.SINGLE) big else small,
             topEnd = big,
             bottomEnd = big,
-            bottomStart = if (position == BubblePosition.LAST || position == BubblePosition.SINGLE) 3.dp else small,
+            bottomStart = if (position == BubblePosition.LAST || position == BubblePosition.SINGLE) 8.dp else small,
         )
     }
 }

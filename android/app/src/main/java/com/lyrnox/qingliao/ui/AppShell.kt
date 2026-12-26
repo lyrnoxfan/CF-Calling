@@ -41,9 +41,27 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.CircularProgressIndicator
@@ -52,7 +70,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -113,7 +130,6 @@ import com.lyrnox.qingliao.feature.chat.ui.ChatIcons
 import com.lyrnox.qingliao.feature.call.CallOverlay
 import com.lyrnox.qingliao.feature.call.CallSession
 import com.lyrnox.qingliao.feature.call.CallUiState
-import com.lyrnox.qingliao.feature.call.RemoteCallVideo
 import com.lyrnox.qingliao.feature.chat.ChatViewModel
 import com.lyrnox.qingliao.feature.chat.RepositoryChatRuntime
 import com.lyrnox.qingliao.feature.chat.ui.ChatRoute
@@ -453,16 +469,22 @@ private fun WideHome(
     container: AppContainer,
 ) {
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxSize().background(colors.background)) {
+    Row(
+        Modifier.fillMaxSize().background(
+            Brush.linearGradient(listOf(colors.surfaceContainerHigh, colors.background, colors.secondaryContainer.copy(alpha = 0.38f)))
+        ).padding(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         AppNavigationRail(
             activeTab = state.tab,
             unreadTotal = state.unreadTotal,
             onTabSelected = viewModel::selectTab,
         )
-        VerticalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
         Surface(
             color = colors.surface,
-            modifier = Modifier.width(360.dp).fillMaxHeight(),
+            modifier = Modifier.width(340.dp).fillMaxHeight(),
+            shape = MaterialTheme.shapes.extraLarge,
+            shadowElevation = 2.dp,
         ) {
             Column(Modifier.fillMaxSize()) {
                 AppTopBar(tab = state.tab, nickname = state.nickname, openProfile = { viewModel.selectTab(HomeTab.SETTINGS) })
@@ -476,11 +498,11 @@ private fun WideHome(
                 }
             }
         }
-        VerticalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
+                .clip(MaterialTheme.shapes.extraLarge)
                 .background(colors.surfaceContainerLowest),
         ) {
             val roomId = state.activeRoomId
@@ -529,11 +551,27 @@ private fun HomeTabContent(
     onOpenConversation: (String) -> Unit,
     selectedRoomId: String? = null,
 ) {
-    when (tab) {
-        HomeTab.CALLS -> CallCenter(onOpenConversation)
-        HomeTab.CHATS -> RepositoryChatsPane(onOpenConversation = onOpenConversation, selectedRoomId = selectedRoomId)
-        HomeTab.CONTACTS -> ContactsPane(onOpenConversation = onOpenConversation)
-        HomeTab.SETTINGS -> SettingsPane(onOpenConversation = onOpenConversation)
+    val holder = rememberSaveableStateHolder()
+    var previous by remember { mutableStateOf(tab) }
+    val direction = remember(tab) { tab.ordinal.compareTo(previous.ordinal) }
+    val reveal = remember(tab) { Animatable(if (direction == 0) 1f else 0f) }
+    LaunchedEffect(tab) {
+        previous = tab
+        reveal.animateTo(1f, tween(230, easing = FastOutSlowInEasing))
+    }
+    // Animate the new pane only, so the old pane releases its listeners immediately.
+    Box(Modifier.fillMaxSize().graphicsLayer {
+        alpha = 0.35f + 0.65f * reveal.value
+        translationX = direction * 14.dp.toPx() * (1f - reveal.value)
+    }) {
+        holder.SaveableStateProvider(tab.name) {
+            when (tab) {
+                HomeTab.CALLS -> CallCenter(onOpenConversation)
+                HomeTab.CHATS -> RepositoryChatsPane(onOpenConversation = onOpenConversation, selectedRoomId = selectedRoomId)
+                HomeTab.CONTACTS -> ContactsPane(onOpenConversation = onOpenConversation)
+                HomeTab.SETTINGS -> SettingsPane(onOpenConversation = onOpenConversation)
+            }
+        }
     }
 }
 
@@ -618,25 +656,73 @@ private fun AppBottomBar(
     onTabSelected: (HomeTab) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    NavigationBar(
-        containerColor = colors.surface,
-        tonalElevation = 0.dp,
+    val tabs = HomeTab.entries
+    val position = animateFloatAsState(
+        activeTab.ordinal.toFloat(),
+        animationSpec = spring(dampingRatio = 0.88f, stiffness = 520f),
+        label = "导航选中位置",
+    )
+    Box(
+        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        HomeTab.entries.forEach { tab ->
-            val selected = tab == activeTab
-            NavigationBarItem(
-                selected = selected,
-                onClick = { onTabSelected(tab) },
-                icon = { AppTabIcon(tab, unreadTotal) },
-                label = { Text(tab.label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = colors.onPrimary,
-                    indicatorColor = colors.primary,
-                    selectedTextColor = colors.primary,
-                    unselectedIconColor = colors.onSurfaceVariant,
-                    unselectedTextColor = colors.onSurfaceVariant,
-                ),
-            )
+        Surface(
+            color = colors.surface,
+            shape = RoundedCornerShape(31.dp),
+            shadowElevation = 5.dp,
+            modifier = Modifier.widthIn(max = 500.dp).fillMaxWidth(),
+        ) {
+            Row(
+                Modifier.padding(6.dp).selectableGroup().drawBehind {
+                    val cellWidth = size.width / tabs.size
+                    val index = if (layoutDirection == LayoutDirection.Rtl) tabs.lastIndex - position.value else position.value
+                    val inset = 2.dp.toPx()
+                    drawRoundRect(
+                        color = colors.primaryContainer,
+                        topLeft = Offset(index * cellWidth + inset, 0f),
+                        size = Size(cellWidth - 2 * inset, size.height),
+                        cornerRadius = CornerRadius(24.dp.toPx()),
+                    )
+                },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                tabs.forEach { tab ->
+                    val selected = tab == activeTab
+                    val interactions = remember(tab) { MutableInteractionSource() }
+                    val pressed by interactions.collectIsPressedAsState()
+                    val scale = animateFloatAsState(
+                        when { pressed -> 0.91f; selected -> 1.04f; else -> 1f },
+                        spring(dampingRatio = 0.82f, stiffness = 650f),
+                        label = "导航图标反馈",
+                    )
+                    val tint = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant
+                    Column(
+                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(24.dp))
+                            .selectable(
+                                selected = selected,
+                                interactionSource = interactions,
+                                indication = null,
+                                role = Role.Tab,
+                                onClick = { onTabSelected(tab) },
+                            )
+                            .heightIn(min = 58.dp).padding(vertical = 5.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+                    ) {
+                        Box(Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value }) {
+                            CompositionLocalProvider(LocalContentColor provides tint) {
+                                AppTabIcon(tab, unreadTotal)
+                            }
+                        }
+                        Text(
+                            tab.label, color = tint,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -650,7 +736,7 @@ private fun AppNavigationRail(
     val colors = MaterialTheme.colorScheme
     NavigationRail(
         containerColor = colors.surface,
-        modifier = Modifier.fillMaxHeight().width(84.dp),
+        modifier = Modifier.fillMaxHeight().width(80.dp).clip(MaterialTheme.shapes.extraLarge),
     ) {
         Spacer(Modifier.height(8.dp))
         HomeTab.entries.forEach { tab ->
@@ -805,7 +891,6 @@ private fun RepositoryChatPane(
     var callSession by remember { mutableStateOf<CallSession?>(null) }
     var localCallTrack by remember { mutableStateOf<VideoTrack?>(null) }
     var localCallEgl by remember { mutableStateOf<EglBase.Context?>(null) }
-    var remoteCallVideo by remember { mutableStateOf<RemoteCallVideo?>(null) }
     var pendingCall by remember { mutableStateOf<JSONObject?>(null) }
     var pendingDial by remember { mutableStateOf<DialRequest?>(null) }
     var choosing by remember { mutableStateOf<String?>(null) }
@@ -819,11 +904,9 @@ private fun RepositoryChatPane(
             callIdOrNull = dial.callId, targetId = dial.target)
         session.listener = object : CallSession.Listener {
             override fun onLocalVideo(track: VideoTrack?, eglContext: EglBase.Context?) {
+                if (callSession !== session) return
                 localCallTrack = track
                 localCallEgl = eglContext
-            }
-            override fun onRemoteVideo(video: RemoteCallVideo?) {
-                remoteCallVideo = video
             }
         }
         callSession = session
@@ -1000,14 +1083,12 @@ private fun RepositoryChatPane(
             peerName = activeTitle,
             localTrack = localCallTrack,
             localEgl = localCallEgl,
-            remoteVideo = remoteCallVideo,
             onEnd = {
                 existing = null
                 activeCall.stop()
                 callSession = null
                 localCallTrack = null
                 localCallEgl = null
-                remoteCallVideo = null
             },
         )
     }
@@ -1019,7 +1100,6 @@ private fun ActiveCallOverlay(
     peerName: String,
     localTrack: VideoTrack?,
     localEgl: EglBase.Context?,
-    remoteVideo: RemoteCallVideo?,
     onEnd: () -> Unit,
 ) {
     val state by session.state.collectAsStateWithLifecycle()
@@ -1042,7 +1122,6 @@ private fun ActiveCallOverlay(
             peerName = peerName,
             localTrack = localTrack,
             localEgl = localEgl,
-            remoteVideo = remoteVideo,
             onToggleMic = { session.toggleMic() },
             onToggleCamera = { session.toggleCamera() },
             onEnd = onEnd,

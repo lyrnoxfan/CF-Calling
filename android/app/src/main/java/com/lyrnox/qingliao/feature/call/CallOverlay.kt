@@ -1,6 +1,15 @@
 package com.lyrnox.qingliao.feature.call
 
+import android.os.SystemClock
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -56,55 +65,83 @@ fun CallOverlay(
     peerName: String,
     localTrack: VideoTrack?,
     localEgl: EglBase.Context?,
-    remoteVideo: RemoteCallVideo?,
     onToggleMic: () -> Unit,
     onToggleCamera: () -> Unit,
     onEnd: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val compact = LocalConfiguration.current.screenHeightDp < 480
+    val finished = state.phase == CallPhase.FAILED || state.phase == CallPhase.ENDED
+    val videos = state.videos.filter { it.eglContext != null }
+    val hasVideo = videos.isNotEmpty()
+    val group = videos.size > 1
+    val message = when {
+        finished -> state.error ?: state.status
+        state.renewing -> "网络波动，正在恢复通话连接"
+        state.restoringSender -> "正在恢复发送连接…"
+        else -> state.status.ifBlank { "正在连接…" }
+    }
+    val view = LocalView.current
+    val keepAwake = !finished && state.kind == "video"
+    DisposableEffect(view, keepAwake) {
+        val previous = view.keepScreenOn
+        if (keepAwake) view.keepScreenOn = true
+        onDispose { if (keepAwake) view.keepScreenOn = previous }
+    }
     Box(
         Modifier.fillMaxSize().background(
             Brush.verticalGradient(listOf(Color(0xFF193C3B), Color(0xFF0B191D), Color(0xFF071115)))
         ),
         contentAlignment = Alignment.Center,
     ) {
-        val remote = remoteVideo
-        if (remote != null && remote.eglContext != null) {
+        if (group) {
+            val tiles = if (state.cameraEnabled && localTrack != null && localEgl != null) {
+                videos + RemoteCallVideo("", localTrack, localEgl, "我")
+            } else videos
+            ParticipantGrid(
+                tiles,
+                Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                    .padding(top = if (compact) 42.dp else 62.dp, bottom = if (compact) 86.dp else 118.dp),
+            )
+        } else if (hasVideo) {
+            val remote = videos.first()
             CallVideoView(
                 track = remote.track,
-                eglContext = remote.eglContext,
+                eglContext = checkNotNull(remote.eglContext),
                 mirror = false,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
             Column(
-                Modifier.fillMaxWidth().padding(horizontal = 32.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 32.dp).padding(bottom = if (compact) 65.dp else 42.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(
-                    Modifier.size(104.dp).clip(CircleShape)
+                    Modifier.size(if (compact) 60.dp else 104.dp).clip(CircleShape)
                         .background(Brush.linearGradient(listOf(colors.primary, colors.tertiary))),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        peerName.trim().take(1).uppercase().ifEmpty { "?" },
+                        peerName.trim().let { name ->
+                            if (name.isBlank()) "?" else String(Character.toChars(name.codePointAt(0))).uppercase()
+                        },
                         color = Color.White,
-                        fontSize = 40.sp,
+                        fontSize = if (compact) 25.sp else 40.sp,
                         fontWeight = FontWeight.Bold,
                     )
                 }
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(if (compact) 6.dp else 18.dp))
                 Text(peerName, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                    maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(6.dp))
                 Text(
                     if (state.kind == "video") "视频通话" else "语音通话",
                     color = Color.White.copy(alpha = 0.7f),
                     fontSize = 13.sp,
                 )
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(if (compact) 4.dp else 12.dp))
                 Text(
-                    state.error ?: state.status.ifBlank { "正在连接…" },
+                    message,
                     color = if (state.error != null) Color(0xFFFFB4AB) else Color.White.copy(alpha = 0.82f),
                     fontSize = 14.sp,
                     textAlign = TextAlign.Center,
@@ -113,10 +150,10 @@ fun CallOverlay(
         }
 
         // 本地视频小窗
-        if (state.cameraEnabled && localTrack != null && localEgl != null) {
+        if (!finished && !group && state.cameraEnabled && localTrack != null && localEgl != null) {
             Box(
-                Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 54.dp, end = 14.dp)
-                    .size(width = 108.dp, height = 148.dp)
+                Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = if (compact) 44.dp else 62.dp, end = 14.dp)
+                    .size(width = if (compact) 80.dp else 108.dp, height = if (compact) 96.dp else 148.dp)
                     .clip(RoundedCornerShape(14.dp)),
             ) {
                 CallVideoView(
@@ -128,27 +165,41 @@ fun CallOverlay(
             }
         }
 
-        // 顶部状态
-        if (remoteVideo != null) {
-            Text(
-                text = "$peerName · " + (state.error ?: state.status.ifBlank { "通话中" }),
-                color = Color.White,
-                fontSize = 14.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(14.dp)
-                    .clip(RoundedCornerShape(16.dp)).background(Color(0x990B191D))
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-            )
+        if (!finished && (hasVideo || state.connectedAtMs != null)) {
+            Row(
+                Modifier.align(Alignment.TopCenter).statusBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = if (compact) 4.dp else 12.dp)
+                    .clip(RoundedCornerShape(18.dp)).background(Color(0xD90B191D))
+                    .padding(horizontal = 13.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val warning = state.renewing || state.restoringSender || message.contains("恢复")
+                Box(Modifier.size(7.dp).clip(CircleShape).background(
+                    if (warning) Color(0xFFFFC580) else Color(0xFF71E6C8)
+                ))
+                if (hasVideo) {
+                    Text(
+                        if (message == "已连接") peerName else message,
+                        color = Color.White, fontSize = 13.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
+                if (state.participants > 2) {
+                    Text("${state.participants} 人", color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)
+                }
+                state.connectedAtMs?.let { CallDuration(it) }
+            }
         }
 
-        val finished = state.phase == CallPhase.FAILED || state.phase == CallPhase.ENDED
         // 底部控制
         Row(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
                 .navigationBarsPadding()
-                .padding(top = 24.dp, bottom = 22.dp, start = 12.dp, end = 12.dp),
+                .padding(horizontal = 12.dp)
+                .padding(top = if (compact) 6.dp else 24.dp, bottom = if (compact) 6.dp else 22.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -177,6 +228,60 @@ fun CallOverlay(
     }
 }
 
+@Composable
+private fun CallDuration(started: Long) {
+    val seconds by produceState(initialValue = 0L, key1 = started) {
+        while (true) {
+            val elapsed = (SystemClock.elapsedRealtime() - started).coerceAtLeast(0L)
+            value = elapsed / 1_000L
+            delay(1_000L - elapsed % 1_000L)
+        }
+    }
+    val minutes = (seconds / 60).toString().padStart(2, '0')
+    val remainder = (seconds % 60).toString().padStart(2, '0')
+    Text("$minutes:$remainder", color = Color(0xFF98EFDA), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+}
+
+@Composable
+private fun ParticipantGrid(videos: List<RemoteCallVideo>, modifier: Modifier) {
+    BoxWithConstraints(modifier.padding(horizontal = 8.dp)) {
+        val columns = when {
+            maxWidth > maxHeight && videos.size > 6 -> 4
+            maxWidth > maxHeight && videos.size > 2 -> 3
+            maxWidth <= maxHeight && videos.size == 2 -> 1
+            else -> 2
+        }
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            videos.chunked(columns).forEach { row ->
+                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    row.forEach { participant ->
+                        key(participant.memberId) {
+                            Box(
+                                Modifier.weight(1f).fillMaxHeight()
+                                    .clip(RoundedCornerShape(16.dp)).background(Color(0xFF122E30)),
+                            ) {
+                                CallVideoView(
+                                    participant.track, checkNotNull(participant.eglContext), mirror = participant.memberId.isEmpty(),
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                                val name = participant.nickname.ifBlank { "在线成员" }
+                                Text(
+                                    if (participant.memberId.isEmpty()) name else "$name · #${participant.memberId.take(6)}",
+                                    modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
+                                        .clip(RoundedCornerShape(8.dp)).background(Color(0xBB071115))
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    color = Color.White, fontSize = 12.sp,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 private enum class Control { Microphone, Camera, Hangup }
 
 @Composable
@@ -187,9 +292,10 @@ private fun CallControlButton(
     danger: Boolean = false,
     onClick: () -> Unit,
 ) {
+    val compact = LocalConfiguration.current.screenHeightDp < 480
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            Modifier.size(58.dp).clip(CircleShape)
+            Modifier.size(if (compact) 48.dp else 58.dp).clip(CircleShape)
                 .background(
                     when {
                         danger -> Color(0xFFCE3550)
@@ -265,5 +371,5 @@ private fun CallVideoView(
             if (track != null) runCatching { track.removeSink(renderer) }
         }
     }
-    AndroidView(factory = { renderer }, modifier = modifier)
+    key(renderer) { AndroidView(factory = { renderer }, modifier = modifier) }
 }

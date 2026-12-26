@@ -67,8 +67,8 @@ fun HomeSearchField(
     val colors = MaterialTheme.colorScheme
     val focus = LocalFocusManager.current
     Surface(
-        shape = CircleShape,
-        color = colors.surfaceContainerHigh,
+        shape = RoundedCornerShape(18.dp),
+        color = colors.surfaceContainer,
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 6.dp),
@@ -134,10 +134,16 @@ internal fun NewConversationButton(onSelect: (HomeDialog) -> Unit) {
                 expanded = true
             },
             modifier = Modifier.size(48.dp),
+            shape = RoundedCornerShape(17.dp),
         ) {
             QIcon(QIconType.PLUS, contentDescription = "发起聊天")
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            shape = MaterialTheme.shapes.large,
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
             DropdownMenuItem(
                 text = { Text("新建房间") },
                 leadingIcon = { QIcon(QIconType.ROOM) },

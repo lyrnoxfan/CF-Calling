@@ -44,3 +44,12 @@ test('candidate types embedded on the pair are used when candidate reports are a
   const reports = [{id: 'p', type: 'candidate-pair', state: 'succeeded', selected: true, localCandidateType: 'prflx', remoteCandidateType: 'srflx'}];
   assert.equal(pathLabel(pickSelectedPair(reports)), 'P2P 直连 · NAT 穿透');
 });
+
+test('native RTCStatsReport iterates as map entries and reports the actual selected route',()=>{
+  const entries=[
+    {id:'T',type:'transport',selectedCandidatePairId:'actual'},
+    pair('other','a','b',{nominated:true}),pair('actual','c','d'),
+    candidate('a','host'),candidate('b','host'),candidate('c','relay'),candidate('d','host'),
+  ];
+  assert.equal(pathLabel(pickSelectedPair(new Map(entries.map(v=>[v.id,v])))),'服务器中继');
+});

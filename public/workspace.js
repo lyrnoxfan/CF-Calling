@@ -78,8 +78,13 @@ export function workspace({api,openRoom,closeDrawer,onExpired}){
     }
   }
   const addressBook=contacts({api,onExpired,openRoom:id=>{closeDrawer();inbox();openRoom(id)}});
+  const tabs=['inbox','contacts','calls'];
+  let selectedPane='inbox';
   function switchPane(name){
-    for(const tab of ['inbox','calls','contacts']){
+    const direction=Math.sign(tabs.indexOf(name)-tabs.indexOf(selectedPane));
+    $(name+'Pane').style.setProperty('--pane-shift',direction*12+'px');
+    selectedPane=name;
+    for(const tab of tabs){
       $(tab+'Tab').setAttribute('aria-pressed',String(tab===name));
       $(tab+'Pane').hidden=tab!==name
     }

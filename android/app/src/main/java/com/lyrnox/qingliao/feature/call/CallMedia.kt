@@ -33,6 +33,10 @@ internal class CallSubscriptions {
     private val subscribed = mutableSetOf<String>()
     private var resetPending = false
 
+    fun invalidate() {
+        resetPending = true
+    }
+
     suspend fun sync(
         ready: Set<String>,
         reset: suspend () -> Unit,

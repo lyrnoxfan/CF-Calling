@@ -75,19 +75,45 @@
     <main>
       <header class="topbar">
         <button id="menuToggle" class="icon-button back-button" type="button" aria-label="打开导航菜单" aria-controls="sidebar" aria-expanded="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h12"/></svg></button>
-        <span class="room-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 1-8 8H5l-3 3V11a9 9 0 0 1 18 0Z"/><path d="M7 10h8M7 14h5"/></svg></span><div class="room-heading"><div class="room-title-wrap"><div class="room-title-line"><h1 id="roomName">公共大厅</h1><button id="renameMobile" class="anonymous-tag" type="button" aria-label="匿名身份，修改昵称">匿名</button></div><div class="room-subtitle"><button id="count" type="button" aria-expanded="false" aria-controls="members">0 人在线</button><span id="directBadge" hidden>双人私聊</span><button id="roomCode" class="room-code" type="button" hidden title="复制房号"></button><span id="connection" class="connection connecting" role="status" aria-live="polite">正在连接…</span></div></div></div>
+        <span class="room-avatar" aria-hidden="true"><span id="conversationInitial" hidden></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 1-8 8H5l-3 3V11a9 9 0 0 1 18 0Z"/><path d="M7 10h8M7 14h5"/></svg></span><div class="room-heading"><div class="room-title-wrap"><div class="room-title-line"><h1 id="roomName">公共大厅</h1><button id="renameMobile" class="anonymous-tag" type="button" aria-label="匿名身份，修改昵称">匿名</button></div><div class="room-subtitle"><button id="count" type="button" aria-expanded="false" aria-controls="members">0 人在线</button><span id="directBadge" hidden>双人私聊</span><button id="roomCode" class="room-code" type="button" hidden title="复制房号"></button><span id="connection" class="connection connecting" role="status" aria-live="polite">正在连接…</span></div></div></div>
         <div class="top-actions">
           <button id="chatSearch" class="icon-button" type="button" aria-label="搜索当前会话" title="搜索当前会话"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6"/></svg></button>
-          <button id="shareScreen" class="icon-button" type="button" aria-label="发起屏幕共享" title="屏幕共享"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18v13H3zM8 21h8m-4-3v3M9 11l3-3 3 3m-3-3v7"/></svg></button><button id="audioCall" class="icon-button" type="button" aria-label="发起语音通话" title="语音通话"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3H4a1 1 0 0 0-1 1c0 9.4 7.6 17 17 17a1 1 0 0 0 1-1v-3l-5-2-2 2a14 14 0 0 1-7-7l2-2-2-5Z"/></svg></button><button id="videoCall" class="icon-button" type="button" aria-label="发起视频通话" title="视频通话"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="12" height="14" rx="3"/><path d="m15 10 6-4v12l-6-4"/></svg></button><button id="moreToggle" class="icon-button" type="button" aria-label="更多房间操作" aria-expanded="false" aria-controls="roomMore"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button></div>
-        <div id="roomMore" class="popover room-more" hidden><button id="liveScreenMenu" type="button">屏幕共享</button><button id="liveFileMenu" type="button">大文件直传</button><button id="backgroundAlerts" type="button" hidden>开启后台提醒</button><button id="searchMenu" type="button">搜索消息</button><button id="share" type="button">复制会话链接</button><button id="createRoomMore" type="button">新建群聊</button><button id="joinRoomMore" type="button">通过房号加入</button><button id="renameMore" type="button">修改昵称</button></div>
+          <button id="shareScreen" class="icon-button" type="button" aria-label="发起屏幕共享" title="屏幕共享"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18v13H3zM8 21h8m-4-3v3M9 11l3-3 3 3m-3-3v7"/></svg></button><button id="audioCall" class="icon-button" type="button" aria-label="发起语音通话" title="语音通话"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3H4a1 1 0 0 0-1 1c0 9.4 7.6 17 17 17a1 1 0 0 0 1-1v-3l-5-2-2 2a14 14 0 0 1-7-7l2-2-2-5Z"/></svg></button><button id="videoCall" class="icon-button" type="button" aria-label="发起视频通话" title="视频通话"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="12" height="14" rx="3"/><path d="m15 10 6-4v12l-6-4"/></svg></button><button id="moreToggle" class="icon-button" type="button" aria-label="更多会话操作" aria-expanded="false" aria-controls="roomMore"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button></div>
+        <div id="roomMore" class="popover room-more" hidden>
+          <button id="liveScreenMenu" type="button"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="3"/><path d="M8 21h8m-4-4v4m0-7V7m-3 3 3-3 3 3"/></svg>屏幕共享</button>
+          <button id="liveFileMenu" type="button"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16m-4-4 4 4-4 4M20 17H4m4-4-4 4 4 4"/></svg>大文件直传</button>
+          <button id="backgroundAlerts" type="button" hidden><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10a7 7 0 0 1 14 0v4l2 3H3l2-3Zm5 10a3 3 0 0 0 4 0"/></svg><span>开启后台提醒</span></button>
+          <button id="searchMenu" type="button"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>搜索消息</button>
+          <button id="share" type="button"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m10 7 2-2a5 5 0 1 1 7 7l-2 2m-3 3-2 2a5 5 0 1 1-7-7l2-2m2 5 6-6"/></svg>复制会话链接</button>
+          <button id="createRoomMore" type="button"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="4"/><path d="M2 20a7 7 0 0 1 14 0m0-10h6m-3-3v6"/></svg>新建群聊</button>
+          <button id="joinRoomMore" type="button"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 4h5a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-5M3 12h12m-5-5 5 5-5 5"/></svg>通过房号加入</button>
+          <button id="renameMore" type="button"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 16 12-12a3 3 0 0 1 4 4L8 20H4zm10-10 4 4M13 20h8"/></svg>修改昵称</button>
+        </div>
         <section class="memberbar" aria-label="在线成员"><div id="members" class="members-list"></div></section>
       </header>
       <div id="callTarget" hidden><span></span><button id="clearTarget" type="button">取消选择</button></div>
       <div id="notice" role="status" aria-live="polite"></div>
+      <section id="liveDock" aria-label="正在进行的实时协作" hidden>
+        <button id="liveRestore" type="button" aria-controls="liveDialog" title="展开详情">
+          <span class="live-dock-icon" aria-hidden="true">
+            <svg width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15V4h11M4 4l9 9"/><rect x="12" y="12" width="9" height="8" rx="2"/></svg>
+          </span>
+          <span class="live-dock-info"><strong id="liveDockTitle"></strong><span id="liveDockDetail"></span></span>
+        </button>
+        <button id="liveDockStop" class="secondary" type="button">结束</button>
+      </section>
       <section id="callPanel" class="call-panel" aria-label="通话面板" hidden>
-        <div class="call-panel-heading"><div class="call-live-dot" aria-hidden="true"></div><div><strong id="callInfo"></strong><div id="callState" role="status"></div></div><span id="callTime"></span></div>
+        <div class="call-panel-heading">
+          <div class="call-live-dot" aria-hidden="true"></div>
+          <div class="call-description"><strong id="callInfo"></strong><div id="callState" role="status"></div></div>
+          <div class="call-metrics">
+            <span id="callTime" role="timer" aria-label="通话时长"></span>
+            <span id="callLatency" title="到媒体服务器的往返延迟" hidden></span>
+          </div>
+        </div>
         <div id="videos" aria-live="polite"></div>
-        <div class="controls">
+        <div class="controls" role="group" aria-label="通话控制">
+          <button id="callRetry" type="button" class="call-control secondary" hidden>重新接收</button>
           <button id="acceptCall" type="button" class="call-control accept"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="m7 3 3 5-2 2q2 4 6 6l2-2 5 3-1 4C11 22 2 13 3 4Z"/></svg><span>接听 / 加入</span></button>
           <button id="declineCall" type="button" class="call-control secondary"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="m6 6 12 12M6 18 18 6"/></svg><span>拒绝</span></button>
           <button id="mute" type="button" class="call-control secondary" hidden><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/></svg><span>麦克风开</span></button>
@@ -164,10 +190,14 @@
     <div class="live-heading">
       <span class="live-symbol"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="14" rx="3"/><path d="M8 21h8m-4-3v3m0-7V8m-3 3 3-3 3 3"/></svg></span>
       <div><h2 id="liveTitle">实时协作</h2><p id="liveHint"></p></div>
+      <button id="liveMinimize" type="button" class="secondary" aria-label="收起窗口，保持连接" title="收起窗口，保持连接" hidden>
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"><path d="M5 17h14"/></svg>
+      </button>
     </div>
     <div id="liveSetup">
       <label>连接对象<select id="livePeer"></select></label>
-      <label>连接方式<select id="liveMode"><option value="direct">P2P 直连（可走同一 Wi-Fi）</option><option id="liveRelayOption" value="relay" disabled>服务器中继（仅已启用的私人房间）</option></select></label>
+      <label>连接方式<select id="liveMode" aria-describedby="liveRouteHint"><option value="direct">P2P 直连</option><option id="liveRelayOption" value="relay" disabled>服务器中继</option></select></label>
+      <p id="liveRouteHint"></p>
       <label id="liveFileLabel">待发送文件
         <span class="live-file-picker">
           <input id="liveFile" type="file" aria-label="选择直传文件" aria-describedby="liveFileSummary">
@@ -176,20 +206,34 @@
       </label>
       <button id="liveStart" class="primary-action" type="button">发出邀请</button>
     </div>
+    <div id="liveRecipient" hidden>
+      <span id="liveDirection"></span><strong id="liveIdentity" dir="auto"></strong>
+    </div>
     <div class="live-feedback">
       <p id="liveStatus" role="status"></p>
       <div id="liveTransfer" hidden>
-        <div><span id="liveName"></span><strong id="livePercent"></strong></div>
+        <div><span id="liveName" dir="auto"></span><strong id="livePercent"></strong></div>
         <progress id="liveProgress" max="100" value="0" aria-label="已确认传输进度"></progress>
+        <div class="transfer-data"><span id="liveAmount"></span><span id="liveSpeed"></span></div>
       </div>
     </div>
-    <video id="liveVideo" autoplay playsinline controls hidden></video>
+    <video id="liveVideo" aria-label="共享屏幕" autoplay playsinline controls hidden></video>
     <div class="dialog-actions">
       <button id="liveAccept" class="primary-action" type="button" hidden>接受邀请</button>
       <button id="liveCapture" class="primary-action" type="button" hidden>选择共享屏幕</button>
       <button id="liveSave" class="primary-action" type="button" hidden>选择保存位置</button>
       <button id="liveCancel" class="secondary" type="button">关闭</button>
     </div>
+  </dialog>
+  <dialog id="leaveConversation" class="modal-dialog" aria-labelledby="leaveConversationTitle" aria-describedby="leaveConsequence">
+    <form method="dialog">
+      <h2 id="leaveConversationTitle">切换会话？</h2>
+      <p id="leaveConsequence"></p>
+      <div class="dialog-actions">
+        <button value="stay" type="submit" class="secondary" autofocus>留在这里</button>
+        <button value="leave" type="submit" class="danger">结束并切换</button>
+      </div>
+    </form>
   </dialog>
 </body>
 </html>

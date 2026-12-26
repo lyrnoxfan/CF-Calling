@@ -113,7 +113,12 @@ export function createAlerts(button,notice){
   let current;
   function close(){current?.close();current=null}
   function enabled(){return Notification.permission==='granted'&&localStorage.getItem(key)==='on'}
-  function update(){button.textContent=enabled()?'关闭后台提醒':'开启后台提醒'}
+  const label=button.querySelector?.('span')||button;
+  function update(){
+    const on=enabled();
+    label.textContent=on?'关闭后台提醒':'开启后台提醒';
+    button.setAttribute?.('aria-pressed',String(on))
+  }
   button.hidden=!('Notification' in window);
   if(!button.hidden){
     update();

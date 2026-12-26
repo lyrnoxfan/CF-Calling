@@ -4,9 +4,16 @@ import {uploadURL} from './index';
 import {CallService} from './sfu';
 import {readLive,liveRelayReady} from './live';
 export class ChatRoom {
- private queue:Promise<any>=Promise.resolve();private calls:CallService;
+ private readonly queues = {chat:Promise.resolve(),call:Promise.resolve()};
+ private calls:CallService;
  constructor(private state:DurableObjectState,private env:Env){this.calls=new CallService(state,env,(v)=>this.broadcast(v))}
- private ordered<T>(fn:()=>Promise<T>):Promise<T>{const p=this.queue.then(fn,fn);this.queue=p.catch(()=>{});return p}
+ // Media negotiation can wait for an external SFU. Preserve ordering within
+ // each stream without holding text messages or R2 uploads behind it.
+ private ordered<T>(queue:'chat'|'call',fn:()=>Promise<T>):Promise<T>{
+   const result=this.queues[queue].then(fn);
+   this.queues[queue]=result.then(()=>{},()=>{});
+   return result
+ }
  private broadcast(v:any){
    // Message visibility has exactly two variants. Never reuse the sender's `mine` for peers.
    let own:string|undefined,other:string|undefined;
@@ -32,8 +39,16 @@ export class ChatRoom {
    }
    this.broadcast({type:'presence',members:[...people.values()],count:people.size,livePeers})
  }
- async fetch(req:Request):Promise<Response>{return this.ordered(async()=>{try{
- const s=JSON.parse(req.headers.get('x-chat-session')||'null') as Session;const rid=req.headers.get('x-chat-room')!;need(s&&s.expires>now(),401);const r=await roomAuth(this.env,rid,s);const url=new URL(req.url);const [,op,arg]=url.pathname.match(/\/r\/[^/]+\/([^/]+)(?:\/([^/]+))?$/)!;
+ async fetch(req:Request):Promise<Response>{
+ const url=new URL(req.url);
+ const match=url.pathname.match(/\/r\/[^/]+\/([^/]+)(?:\/([^/]+))?$/);
+ if(!match)return json({error:'接口不存在'},404);
+ const [,op,arg]=match;
+ return this.ordered(op.startsWith('call-')?'call':'chat',async()=>{try{
+ const s=JSON.parse(req.headers.get('x-chat-session')||'null') as Session;
+ const rid=req.headers.get('x-chat-room')!;
+ need(s&&s.expires>now(),401);
+ const r=await roomAuth(this.env,rid,s);
  if(op==='state'&&req.method==='GET')return json({room:{id:r.id,name:r.name,kind:r.kind,...(r.direct?{direct:true}:{})},call:await this.calls.snapshot(s)});
  if(op==='ws'&&req.headers.get('upgrade')?.toLowerCase()==='websocket'){
    need(this.state.getWebSockets().length<200,429,'房间连接数已达上限');await rate(this.env,'ws:'+s.id,30);
@@ -119,5 +134,5 @@ export class ChatRoom {
  }
  async webSocketClose(ws:WebSocket){try{ws.close()}catch{}this.presence()}
  async webSocketError(ws:WebSocket){try{ws.close()}catch{}this.presence()}
- async alarm(){await this.ordered(()=>this.calls.alarm())}
+ async alarm(){await this.ordered('call',()=>this.calls.alarm())}
 }

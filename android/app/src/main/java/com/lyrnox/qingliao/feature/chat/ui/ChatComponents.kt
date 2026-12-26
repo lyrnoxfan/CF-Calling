@@ -165,7 +165,8 @@ fun ChatTopBar(
         modifier = modifier.fillMaxWidth(),
         color = palette.topBar,
         contentColor = palette.topBarContent,
-        tonalElevation = 2.dp,
+        shape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp),
+        tonalElevation = 0.dp,
         shadowElevation = 1.dp,
     ) {
         Box(

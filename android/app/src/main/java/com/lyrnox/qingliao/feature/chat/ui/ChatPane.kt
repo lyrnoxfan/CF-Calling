@@ -1,5 +1,7 @@
 package com.lyrnox.qingliao.feature.chat.ui
 
+import androidx.compose.animation.core.tween
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -504,7 +506,7 @@ fun ChatPane(
                                     itemsIndexed(
                                         items = rows,
                                         key = { _, row -> row.key },
-                                    ) { _, row ->
+                                    ) { index, row ->
                                         when (row) {
                                             ChatRow.Typing -> ChatTypingIndicator(
                                                 label = state.typingLabel,
@@ -524,6 +526,11 @@ fun ChatPane(
                                                         )
                                                     } else {
                                                         ChatMessageBubble(
+                                                            modifier = if (index <= 1) Modifier.animateItem(
+                                                                fadeInSpec = tween(170),
+                                                                placementSpec = tween(190),
+                                                                fadeOutSpec = null,
+                                                            ) else Modifier,
                                                             message = message,
                                                             position = entry.position,
                                                             showAuthor = entry.showAuthor,

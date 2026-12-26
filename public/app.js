@@ -7,9 +7,9 @@ const $=id=>document.getElementById(id);
 let self,room=new URL(location.href).searchParams.get('room')||localStorage.getItem('chat-room')||'lobby';if(!/^[a-zA-Z0-9-]{1,80}$/.test(room))room='lobby';
 let ws,reconnect,heartbeat,next=null,connected=false,selected=null,roomGeneration=0,messages=new Map(),uploadTask=null,rec=null,recStream=null,chunks=[],recordBlob=null,recordStarted=0,recordTimer;
 export function notice(s){$('notice').textContent=s}
-export async function api(path,options={}){const res=await fetch(path,{...options,headers:{...(options.body?{'Content-Type':'application/json'}:{}),...options.headers}});let b;try{b=await res.json()}catch{throw new Error('服务器响应格式异常')}if(!res.ok){const e=new Error(b.error||'请求失败');e.status=res.status;if(b.diagnostics){e.diagnostics=b.diagnostics;console.error('SFU 诊断信息',b.diagnostics)}throw e}return b}
+export async function api(path,options={}){const res=await fetch(path,{...options,headers:{...(options.body?{'Content-Type':'application/json'}:{}),...options.headers}});let b;try{b=await res.json()}catch{throw Object.assign(new Error('服务器响应格式异常'),{status:res.ok?502:res.status})}if(!res.ok){const e=new Error(b.error||'请求失败');e.status=res.status;if(b.diagnostics){e.diagnostics=b.diagnostics;console.error('SFU 诊断信息',b.diagnostics)}throw e}return b}
 const endpoint=(op,arg='')=>`/api/r/${room}/${op}${arg?'/'+encodeURIComponent(arg):''}`;
-export const post=(op,b={},headers={})=>api(endpoint(op),{method:'POST',headers,body:JSON.stringify(b)});
+export const post=(op,b={},headers={},signal)=>api(endpoint(op),{method:'POST',headers,body:JSON.stringify(b),signal});
 const call=new CallUI({post,notice,connected:()=>connected,self:()=>self,room:()=>room});
 const live=new LiveTools({post,send:v=>{if(ws?.readyState!==1)throw Error('会话连接未建立');ws.send(JSON.stringify(v))}});
 
@@ -123,6 +123,10 @@ let attempts=0,openTimer,syncRetry;
 const drafts=new Map(),pendingDeletes=new Set();
 const visited=new Map(),directRooms=new Set();
 const navigation=workspace({api,onExpired:handleAuth,openRoom:id=>{if(room!==id)switchRoom(id)},closeDrawer});
+function conversationAvatar(node,id,name){
+  node.dataset.tone=directRooms.has(id)?'direct':'group';
+  node.textContent=Array.from(name.trim())[0]?.toUpperCase()||'聊'
+}
 function renderRecent(){
   const list=$('recentList');
   list.replaceChildren();
@@ -131,10 +135,14 @@ function renderRecent(){
     const item=newEl('button','nav-item recent-room'),label=newEl('span','recent-label');
     item.type='button';
     label.append(newEl('strong','',name),newEl('small','',directRooms.has(id)?'双人私聊':id));
-    item.append(newEl('span','tile-avatar',Array.from(name)[0]||'群'),label);
+    const avatar=newEl('span','tile-avatar');
+    avatar.setAttribute('aria-hidden','true');
+    conversationAvatar(avatar,id,name);
+    item.append(avatar,label);
     if(id===room){
       item.classList.add('is-current');
       item.setAttribute('aria-current','page');
+      item.append(newEl('i','current-dot'));
     }else{
       const pending=outbox.count(id);
       if(pending||drafts.has(id))item.append(newEl('small','room-badge',pending?pending+' 条待发':'草稿'));
@@ -203,6 +211,10 @@ function putMessage(value,{announce=false}={}){
     }
     list.append(node);renderedMessages.set(m.id,{key:messageKey(m),node});
     renderedOrder.push(m.id);refreshGroupAt(renderedOrder.length-1);
+    if(announce&&stick&&!document.hidden&&matchMedia('(prefers-reduced-motion: no-preference)').matches){
+      node.dataset.arrival='';
+      node.addEventListener('animationend',()=>delete node.dataset.arrival,{once:true})
+    }
   }else renderMessages();
   $('empty').hidden=true;
   if(stick)bottom();else if(!cached)$('unread').hidden=false;
@@ -356,6 +368,9 @@ async function enter(){
     if(b.room.direct)directRooms.add(room);
     $('directBadge').hidden=!b.room.direct;
     $('share').hidden=!!b.room.direct;
+    const initial=$('conversationInitial');
+    initial.hidden=room==='lobby';
+    if(!initial.hidden)conversationAvatar(initial,room,b.room.name);
     $('roomName').textContent=b.room.name;$('roomCode').hidden=!!b.room.direct||b.room.kind!=='private';
     $('lobby').classList.toggle('is-current',room==='lobby');
     $('roomCode').textContent='房号 '+room;$('roomCode').setAttribute('aria-label','房号 '+room+'，点击复制');
@@ -375,12 +390,14 @@ function clearConversationView(){
     $('messageList').replaceChildren();$('pending').replaceChildren();$('messageAnnouncements').textContent='';
     $('empty').hidden=false;$('older').hidden=true;$('unread').hidden=true;$('roomCode').hidden=true;
     $('directBadge').hidden=true;$('share').hidden=true;
+    $('conversationInitial').hidden=true;$('conversationInitial').textContent='';
     $('roomName').textContent=room==='lobby'?'公共大厅':'正在打开会话';
     $('searchInput').value='';$('searchResults').replaceChildren();
     $('replyText').textContent='';$('replyName').textContent='';deleting=null;
 }
 function clearIdentity(){
   disconnect();roomGeneration++;loaded=false;next=null;
+  live.dismissDock();$('liveDialog').close();$('leaveConversation').close('stay');
   call.unload();call.call=null;call.refreshTicket=null;call.draw();
   cancelUpload();cancelRecording();alerts.close();
   for(const id of ['searchDialog','lightbox','forwardDialog','deleteDialog'])$(id).close();
@@ -391,13 +408,32 @@ function clearIdentity(){
   $('identity').textContent='';$('forwardRoom').replaceChildren();$('forwardPreview').textContent='';
   self=null;sessionId=null;
 }
+function confirmLeave(){
+  const active=[];
+  if(call.joined)active.push('当前通话');
+  if(live.active&&live.active.phase!=='completed')active.push(live.active.kind==='file'?'文件直传':'屏幕共享');
+  if(uploadTask)active.push('附件上传');
+  if(rec||microphoneRequest||recordBlob)active.push('未发送的录音');
+  if(!active.length)return true;
+  const dialog=$('leaveConversation');
+  $('leaveConsequence').textContent='切换会话将结束'+active.join('、')+'。文字草稿会保留在本页。';
+  dialog.returnValue='stay';
+  return new Promise(resolve=>{
+    dialog.addEventListener('close',()=>resolve(dialog.returnValue==='leave'),{once:true});
+    dialog.showModal()
+  })
+}
 let switching=false;
 async function switchRoom(rid){
-  if(switching)return;
+  if(switching||rid===room&&connected)return;
   if(call.busy){notice('正在协商通话，请等待设备准备完成或失败后再切换会话');return}
   switching=true;
   try{
-    await call.leave();cancelUpload();cancelRecording();closeMessageMenu();
+    const generation=roomGeneration;
+    if(!await confirmLeave()||roomGeneration!==generation)return;
+    if(live.active)live.stop('会话已切换',true);
+    live.dismissDock();$('liveDialog').close();
+    call.leave();cancelUpload();cancelRecording();closeMessageMenu();
     outbox.activate(null);alerts.close();
     $('forwardDialog').close();$('deleteDialog').close();
     if($('searchDialog').open)$('searchDialog').close();

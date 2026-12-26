@@ -2,6 +2,9 @@ package com.lyrnox.qingliao.feature.home
 
 import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -87,7 +90,11 @@ fun ChatsPaneContent(
         if (state.offline) {
             HomeBanner(text = "当前无网络，显示本地内容")
         }
-        Column(Modifier.fillMaxWidth().background(colors.surface)) {
+        Column(
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp))
+                .background(colors.surface).padding(bottom = 6.dp),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 HomeSearchField(
                     value = state.query,
@@ -146,10 +153,13 @@ fun ChatsPaneContent(
             else -> {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().background(colors.background),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 12.dp),
                 ) {
                     items(state.visibleConversations, key = { it.roomId }) { conversation ->
                         ConversationRowItem(
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = tween(160), placementSpec = tween(240), fadeOutSpec = tween(100),
+                            ),
                             conversation = conversation,
                             query = state.query.trim(),
                             selected = conversation.roomId == selectedRoomId,
@@ -192,17 +202,18 @@ fun ConversationRowItem(
     query: String = "",
 ) {
     val colors = MaterialTheme.colorScheme
-    val background = when {
+    val rowColor = when {
         selected -> colors.primaryContainer
         conversation.pinned -> colors.secondaryContainer.copy(alpha = 0.52f)
         else -> colors.surface
     }
+    val background by animateColorAsState(rowColor, tween(190), label = "会话选中背景")
     val hasUnread = conversation.unread > 0 && !conversation.muted
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 3.dp)
-            .clip(MaterialTheme.shapes.medium)
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(21.dp))
             .background(background)
             .semantics {
                 this.selected = selected

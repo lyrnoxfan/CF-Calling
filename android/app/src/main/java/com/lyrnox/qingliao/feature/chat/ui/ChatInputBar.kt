@@ -1,5 +1,10 @@
 package com.lyrnox.qingliao.feature.chat.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -86,8 +91,9 @@ fun ChatInputBar(
         modifier = modifier.fillMaxWidth(),
         color = palette.composer,
         contentColor = palette.composerText,
-        tonalElevation = 3.dp,
-        shadowElevation = 2.dp,
+        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+        tonalElevation = 0.dp,
+        shadowElevation = 3.dp,
     ) {
         Box(
             modifier = Modifier
@@ -251,12 +257,22 @@ private fun ChatComposerRow(
     val showCounter = draft.length >= maxLength - 400
     val atLimit = draft.length >= maxLength
     // 文本发送已经由 Outbox 乐观入队，不能因为上一条仍在发送就锁住下一条。
-    val canSend = draft.isNotBlank() && draftError == null
+    val showSend = draft.isNotBlank()
+    val canSend = showSend && draftError == null
+    val outline by animateColorAsState(
+        if (focused) palette.composerBorderFocused else palette.composerBorder,
+        animationSpec = tween(180),
+        label = "输入焦点",
+    )
+    val actionScale = remember(showSend) { Animatable(0.85f) }
+    LaunchedEffect(showSend) {
+        actionScale.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 700f))
+    }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 6.dp),
+            .padding(horizontal = 8.dp, vertical = 9.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
         IconButton(
@@ -326,7 +342,7 @@ private fun ChatComposerRow(
                             .background(palette.composerField, RoundedCornerShape(22.dp))
                             .border(
                                 width = if (focused) 1.5.dp else 1.dp,
-                                color = if (focused) palette.composerBorderFocused else palette.composerBorder,
+                                color = outline,
                                 shape = RoundedCornerShape(22.dp),
                             )
                             .padding(horizontal = 14.dp, vertical = 11.dp)
@@ -349,13 +365,19 @@ private fun ChatComposerRow(
 
         Spacer(Modifier.width(4.dp))
 
-        if (draft.isNotBlank()) {
-            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(48.dp).graphicsLayer {
+                scaleX = actionScale.value
+                scaleY = actionScale.value
+            },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (showSend) {
                 FilledIconButton(
                     onClick = onSend,
                     enabled = canSend,
-                    modifier = Modifier.size(42.dp),
-                    shape = CircleShape,
+                    modifier = Modifier.size(44.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = IconButtonDefaults.filledIconButtonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -369,17 +391,19 @@ private fun ChatComposerRow(
                         modifier = Modifier.size(20.dp),
                     )
                 }
-            }
-        } else {
-            IconButton(
-                onClick = onMicClick,
-                enabled = !uploading,
-            ) {
-                Icon(
-                    ChatIcons.Mic,
-                    contentDescription = "录制语音",
-                    tint = palette.topBarMuted,
-                )
+            } else {
+                IconButton(
+                    onClick = onMicClick,
+                    enabled = !uploading,
+                    modifier = Modifier.clip(RoundedCornerShape(17.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                ) {
+                    Icon(
+                        ChatIcons.Mic,
+                        contentDescription = "录制语音",
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
             }
         }
     }
