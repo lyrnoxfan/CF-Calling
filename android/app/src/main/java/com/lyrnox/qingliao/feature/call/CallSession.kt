@@ -8,7 +8,9 @@ import com.lyrnox.qingliao.core.network.QingliaoApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -39,11 +41,7 @@ import org.webrtc.SessionDescription
 import org.webrtc.SurfaceTextureHelper
 import org.webrtc.VideoSource
 import org.webrtc.VideoTrack
-import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.ExecutionException
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 
 enum class CallPhase { IDLE, CONNECTING, RINGING, CONNECTED, ENDED, FAILED }
@@ -77,18 +75,19 @@ class CallSession(
     }
 
     private val appContext = context.applicationContext
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val lifetime = SupervisorJob()
+    private val scope = CoroutineScope(lifetime + Dispatchers.Default)
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private val _state = MutableStateFlow(CallUiState(phase = CallPhase.CONNECTING, kind = kind, status = "正在连接…"))
     val state: StateFlow<CallUiState> = _state.asStateFlow()
-    var listener: Listener? = null
+    @Volatile var listener: Listener? = null
 
     private val stopRequested = AtomicBoolean(false)
-    private var callId: String = ""
-    private var cap: String = ""
-    private var owner = false
-    private var joined = false
+    @Volatile private var callId: String = ""
+    @Volatile private var cap: String = ""
+    @Volatile private var owner = false
+    @Volatile private var joined = false
     private var egl: EglBase? = null
     private var factory: PeerConnectionFactory? = null
     private var publisher: PeerConnection? = null
@@ -99,22 +98,21 @@ class CallSession(
     private var videoTrack: VideoTrack? = null
     private var textureHelper: SurfaceTextureHelper? = null
     private var capturer: CameraVideoCapturer? = null
-    private var micEnabled = true
-    private var cameraEnabled = true
-    private var subscribedMembers = HashSet<String>()
+    private val microphone = TrackControl()
+    private val camera = TrackControl()
+    private val subscriptions = CallSubscriptions()
     private var iceServers: List<PeerConnection.IceServer> = emptyList()
     private val trackOwner = ConcurrentHashMap<String, String>()
     private val midToOwner = ConcurrentHashMap<String, String>()
     private val remoteVideos = ConcurrentHashMap<String, VideoTrack>()
-    private val subscribing = AtomicBoolean(false)
-    private var jobs = ArrayList<Job>()
+    @Volatile private var receiverGeneration = 0
 
     fun start() {
         runCatching {
             audioManager?.mode = AudioManager.MODE_IN_COMMUNICATION
             audioManager?.isSpeakerphoneOn = kind == "video"
         }
-        val job = scope.launch {
+        scope.launch {
             try {
                 runSession()
             } catch (ce: CancellationException) {
@@ -125,7 +123,6 @@ class CallSession(
                 }
             }
         }
-        jobs.add(job)
     }
 
     private suspend fun runSession() {
@@ -143,17 +140,19 @@ class CallSession(
         }
         callId = call.optString("id")
         owner = selfId.isNotEmpty() && selfId == call.optString("owner")
-        _state.value = _state.value.copy(callId = callId, phase = CallPhase.RINGING, status = "正在加入通话…")
+        if (stopRequested.get()) return
+        _state.update { if (stopRequested.get()) it else it.copy(callId = callId, phase = CallPhase.RINGING, status = "正在加入通话…") }
         val join = api.callApi(roomId, "call-join", JSONObject().put("callId", callId), null)
         val joinedCall = join.optJSONObject("call") ?: throw IllegalStateException("加入通话失败")
         cap = joinedCall.optString("cap")
         joined = true
+        if (stopRequested.get()) return
         iceServers = parseIceServers(join.optJSONArray("iceServers"))
         publish(iceServers)
         api.callApi(roomId, "call-ready", JSONObject().put("callId", callId), cap)
-        _state.value = _state.value.copy(phase = CallPhase.CONNECTED, status = "已连接")
-        jobs.add(scope.launch { heartbeatLoop() })
-        jobs.add(scope.launch { pollLoop() })
+        _state.update { if (stopRequested.get()) it else it.copy(phase = CallPhase.CONNECTED, status = "已连接") }
+        scope.launch { heartbeatLoop() }
+        scope.launch { pollLoop() }
     }
 
     private suspend fun publish(iceServers: List<PeerConnection.IceServer>) {
@@ -167,10 +166,12 @@ class CallSession(
         audioSource = source
         val aTrack = factory!!.createAudioTrack("local-audio", source)
         audioTrack = aTrack
+        microphone.attach(aTrack::setEnabled)
         peer.addTransceiver(aTrack, RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_ONLY))
         if (kind == "video") {
             val vTrack = createCameraTrack(e)
             videoTrack = vTrack
+            camera.attach(vTrack::setEnabled)
             peer.addTransceiver(vTrack, RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_ONLY))
             listener?.onLocalVideo(vTrack, e.eglBaseContext)
         }
@@ -244,41 +245,53 @@ class CallSession(
                 if (!snapshot.optBoolean("joined")) { failAndStop("通话授权已过期"); break }
                 snapshot.optString("cap").takeIf { it.isNotBlank() }?.let { cap = it }
                 val members = snapshot.optJSONArray("members") ?: JSONArray()
-                val readyOthers = ArrayList<String>()
-                val names = HashMap<String, String>()
+                val readyOthers = linkedSetOf<String>()
+                trackOwner.clear()
                 for (i in 0 until members.length()) {
                     val m = members.optJSONObject(i) ?: continue
                     val id = m.optString("id")
                     if (id.isEmpty() || id == selfId) continue
                     val tracks = m.optJSONArray("tracks") ?: continue
                     if (tracks.length() > 0) readyOthers.add(id)
-                    names[id] = m.optString("nickname")
                     for (j in 0 until tracks.length()) {
                         val t = tracks.optJSONObject(j) ?: continue
                         val tn = t.optString("trackName")
                         if (tn.isNotEmpty()) trackOwner[tn] = id
                     }
                 }
-                val toSubscribe = readyOthers.filter { it !in subscribedMembers }
-                if (toSubscribe.isNotEmpty() && subscribing.compareAndSet(false, true)) {
-                    try {
-                        subscribe(toSubscribe)
-                    } finally {
-                        subscribing.set(false)
-                    }
+                subscriptions.sync(readyOthers, ::resetSubscriber, ::subscribe)
+                if (!stopRequested.get()) _state.update { it.copy(remoteVideoCount = remoteVideos.size, status = "已连接") }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Exception) {
+                if (stopRequested.get()) break
+                if (t is ApiException && (t.isSessionExpired || t.status == 404)) {
+                    failAndStop("通话已结束或授权已失效")
+                    break
                 }
-                _state.value = _state.value.copy(remoteVideoCount = remoteVideos.size)
-            } catch (ce: CancellationException) { throw ce } catch (t: Throwable) {
-                if (!stopRequested.get()) _state.value = _state.value.copy(status = "连接不稳定，正在重试…")
+                _state.update { it.copy(status = "连接不稳定，正在重试…") }
             }
         }
+    }
+
+    private suspend fun resetSubscriber() {
+        receiverGeneration++
+        val old = subscriber
+        subscriber = null
+        remoteVideos.clear()
+        midToOwner.clear()
+        listener?.onRemoteVideo(null)
+        _state.update { it.copy(remoteVideoCount = 0) }
+        old?.close()
+        old?.dispose()
+        api.callApi(roomId, "call-reset-subscriber", JSONObject().put("callId", callId), cap)
     }
 
     private suspend fun subscribe(memberIds: List<String>) {
         val body = JSONObject().put("callId", callId).put("members", JSONArray(memberIds))
         val response = api.callApi(roomId, "call-subscribe", body, cap)
         val offer = response.optJSONObject("sessionDescription")?.optString("sdp").orEmpty()
-        if (offer.isBlank()) return
+        check(offer.isNotBlank()) { "媒体服务未返回订阅邀请" }
         val tracks = response.optJSONArray("tracks") ?: JSONArray()
         for (i in 0 until tracks.length()) {
             val t = tracks.optJSONObject(i) ?: continue
@@ -288,89 +301,70 @@ class CallSession(
             val owner = trackOwner[tn] ?: tn.substringBeforeLast('-')
             midToOwner[mid] = owner
         }
-        val peer = subscriber ?: factory!!.createPeerConnection(rtcConfig(iceServers), RemoteObserver())?.also { subscriber = it }
-        if (peer == null) return
+        val peer = subscriber ?: factory!!.createPeerConnection(rtcConfig(iceServers), RemoteObserver(receiverGeneration))?.also { subscriber = it }
+        checkNotNull(peer) { "无法建立接收连接" }
         awaitSdp { observer, _ -> peer.setRemoteDescription(observer, SessionDescription(SessionDescription.Type.OFFER, offer)) }
         val answer = awaitSdp { observer, constraints -> peer.createAnswer(observer, constraints) }
         awaitSdp { observer, _ -> peer.setLocalDescription(observer, answer) }
         awaitIce(peer)
-        val local = peer.localDescription ?: return
+        val local = peer.localDescription ?: error("本机 SDP 为空")
         api.callApi(
             roomId, "call-answer",
             JSONObject().put("callId", callId)
                 .put("sessionDescription", JSONObject().put("type", "answer").put("sdp", local.description)),
             cap,
         )
-        subscribedMembers.addAll(memberIds)
     }
 
-    fun toggleMic(): Boolean {
-        micEnabled = !micEnabled
-        audioTrack?.setEnabled(micEnabled)
-        _state.value = _state.value.copy(micEnabled = micEnabled)
-        return micEnabled
+    fun toggleMic(): Boolean = microphone.toggle().also { enabled ->
+        _state.update { it.copy(micEnabled = enabled) }
     }
 
-    fun toggleCamera(): Boolean {
-        cameraEnabled = !cameraEnabled
-        videoTrack?.setEnabled(cameraEnabled)
-        _state.value = _state.value.copy(cameraEnabled = cameraEnabled)
-        return cameraEnabled
+    fun toggleCamera(): Boolean = camera.toggle().also { enabled ->
+        _state.update { it.copy(cameraEnabled = enabled) }
     }
 
-    fun stop() {
+    fun stop() = terminate("通话已结束")
+    private fun finishRemote(message: String) = terminate(message)
+    private fun failAndStop(message: String) = terminate(message, failed = true)
+
+    private fun terminate(message: String, failed: Boolean = false) {
         if (!stopRequested.compareAndSet(false, true)) return
-        jobs.forEach { it.cancel() }
-        jobs.clear()
-        val id = callId
-        val capSnapshot = cap
-        val wasJoined = joined
-        val wasOwner = owner
-        joined = false
-        if (id.isNotEmpty()) {
-            cleanupScope.launch {
-                runCatching {
-                    if (wasJoined) api.callApi(roomId, "call-leave", JSONObject().put("callId", id), capSnapshot)
-                    else if (wasOwner) api.callApi(roomId, "call-cancel", JSONObject().put("callId", id), null)
+        microphone.close()
+        camera.close()
+        receiverGeneration++
+        _state.update {
+            it.copy(phase = if (failed) CallPhase.FAILED else CallPhase.ENDED,
+                status = message, error = message.takeIf { failed })
+        }
+        listener?.onLocalVideo(null, null)
+        listener?.onRemoteVideo(null)
+        listener = null
+        runCatching {
+            audioManager?.mode = AudioManager.MODE_NORMAL
+            audioManager?.isSpeakerphoneOn = false
+        }
+        // Cancel the coroutine tree before disposing peers used by SDP callbacks.
+        lifetime.cancel()
+        cleanupScope.launch {
+            try {
+                lifetime.join()
+                val id = callId
+                val capSnapshot = cap
+                val wasJoined = joined
+                val wasOwner = owner
+                joined = false
+                cleanup()
+                if (id.isNotEmpty()) {
+                    val request = JSONObject().put("callId", id)
+                    runCatching {
+                        if (wasJoined) api.callApi(roomId, "call-leave", request, capSnapshot)
+                        else if (wasOwner) api.callApi(roomId, "call-cancel", request, null)
+                    }
                 }
-                delay(1200)
+            } finally {
                 cleanupScope.cancel()
             }
-        } else {
-            cleanupScope.cancel()
-        }
-        cleanup()
-        _state.value = _state.value.copy(phase = CallPhase.ENDED, status = "通话已结束")
-        scope.cancel()
-    }
-
-    private fun finishRemote(message: String) {
-        _state.value = _state.value.copy(phase = CallPhase.ENDED, status = message)
-        stop()
-    }
-
-    private fun failAndStop(message: String) {
-        _state.value = _state.value.copy(phase = CallPhase.FAILED, status = message, error = message)
-        if (stopRequested.compareAndSet(false, true)) {
-            jobs.forEach { it.cancel() }
-            jobs.clear()
-            val id = callId
-            val capSnapshot = cap
-            val wasJoined = joined
-            val wasOwner = owner
-            joined = false
-            if (id.isNotEmpty()) {
-                cleanupScope.launch {
-                    runCatching {
-                        if (wasJoined) api.callApi(roomId, "call-leave", JSONObject().put("callId", id), capSnapshot)
-                        else if (wasOwner) api.callApi(roomId, "call-cancel", JSONObject().put("callId", id), null)
-                    }
-                    delay(1200)
-                    cleanupScope.cancel()
-                }
-            }
-            cleanup()
-            scope.cancel()
         }
     }
 
@@ -389,12 +383,6 @@ class CallSession(
         runCatching { factory?.dispose() }; factory = null
         runCatching { egl?.release() }; egl = null
         remoteVideos.clear()
-        listener?.onLocalVideo(null, null)
-        listener?.onRemoteVideo(null)
-        runCatching {
-            audioManager?.mode = AudioManager.MODE_NORMAL
-            audioManager?.isSpeakerphoneOn = false
-        }
     }
 
     private fun rtcConfig(iceServers: List<PeerConnection.IceServer>): PeerConnection.RTCConfiguration =
@@ -438,7 +426,7 @@ class CallSession(
     }
 
     private suspend fun awaitSdp(action: (SdpObserver, MediaConstraints) -> Unit): SessionDescription? {
-        val future = CompletableFuture<SessionDescription?>()
+        val future = CompletableDeferred<SessionDescription?>()
         val observer = object : SdpObserver {
             override fun onCreateSuccess(sdp: SessionDescription?) { future.complete(sdp) }
             override fun onSetSuccess() { future.complete(null) }
@@ -446,24 +434,21 @@ class CallSession(
             override fun onSetFailure(error: String?) { future.completeExceptionally(IllegalStateException(error ?: "SDP 失败")) }
         }
         action(observer, MediaConstraints())
-        return try {
-            future.get(15, TimeUnit.SECONDS)
-        } catch (e: ExecutionException) {
-            throw IllegalStateException(e.cause?.message ?: "SDP 操作失败")
-        } catch (e: TimeoutException) {
-            throw IllegalStateException("SDP 操作超时")
-        }
+        // setLocalDescription and setRemoteDescription succeed with a null SDP.
+        val result = withTimeoutOrNull(15_000) { Result.success(future.await()) }
+            ?: error("SDP 操作超时")
+        return result.getOrThrow()
     }
 
-    private fun awaitIce(peer: PeerConnection) {
+    private suspend fun awaitIce(peer: PeerConnection) {
         val end = SystemClock.elapsedRealtime() + 12_000
         while (peer.iceGatheringState() != PeerConnection.IceGatheringState.COMPLETE && SystemClock.elapsedRealtime() < end) {
             if (stopRequested.get()) throw IllegalStateException("通话已取消")
-            Thread.sleep(50)
+            delay(50)
         }
     }
 
-    private fun waitConnected(peer: PeerConnection, timeoutMs: Long) {
+    private suspend fun waitConnected(peer: PeerConnection, timeoutMs: Long) {
         val end = SystemClock.elapsedRealtime() + timeoutMs
         while (SystemClock.elapsedRealtime() < end) {
             if (stopRequested.get()) throw IllegalStateException("通话已取消")
@@ -471,7 +456,7 @@ class CallSession(
                 PeerConnection.PeerConnectionState.CONNECTED -> return
                 PeerConnection.PeerConnectionState.FAILED, PeerConnection.PeerConnectionState.CLOSED ->
                     throw IllegalStateException("媒体连接失败，请检查网络或 TURN 配置")
-                else -> Thread.sleep(100)
+                else -> delay(100)
             }
         }
         throw IllegalStateException("媒体连接超时，请检查网络或 TURN 配置")
@@ -491,7 +476,7 @@ class CallSession(
         override fun onConnectionChange(newState: PeerConnection.PeerConnectionState?) {}
     }
 
-    private inner class RemoteObserver : PeerConnection.Observer {
+    private inner class RemoteObserver(private val generation: Int) : PeerConnection.Observer {
         override fun onSignalingChange(state: PeerConnection.SignalingState?) {}
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {}
         override fun onIceConnectionReceivingChange(receiving: Boolean) {}
@@ -504,6 +489,7 @@ class CallSession(
         override fun onRenegotiationNeeded() {}
         override fun onConnectionChange(newState: PeerConnection.PeerConnectionState?) {}
         override fun onTrack(transceiver: RtpTransceiver?) {
+            if (stopRequested.get() || generation != receiverGeneration) return
             val track = transceiver?.receiver?.track() ?: return
             if (track is VideoTrack) {
                 track.setEnabled(true)
@@ -511,16 +497,19 @@ class CallSession(
                 val owner = midToOwner[mid] ?: mid
                 remoteVideos[owner] = track
                 listener?.onRemoteVideo(RemoteCallVideo(owner, track, egl?.eglBaseContext))
-                _state.value = _state.value.copy(remoteVideoCount = remoteVideos.size)
+                _state.update { it.copy(remoteVideoCount = remoteVideos.size) }
             } else {
                 track.setEnabled(true)
             }
         }
         override fun onRemoveTrack(receiver: RtpReceiver?) {
+            if (stopRequested.get() || generation != receiverGeneration) return
             val track = receiver?.track() as? VideoTrack ?: return
-            remoteVideos.entries.removeAll { it.value === track }
-            listener?.onRemoteVideo(null)
-            _state.value = _state.value.copy(remoteVideoCount = remoteVideos.size)
+            if (!remoteVideos.entries.removeAll { it.value === track }) return
+            listener?.onRemoteVideo(remoteVideos.entries.firstOrNull()?.let {
+                RemoteCallVideo(it.key, it.value, egl?.eglBaseContext)
+            })
+            _state.update { it.copy(remoteVideoCount = remoteVideos.size) }
         }
     }
 

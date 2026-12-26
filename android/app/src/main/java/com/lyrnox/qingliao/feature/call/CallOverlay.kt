@@ -1,6 +1,18 @@
 package com.lyrnox.qingliao.feature.call
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,7 +24,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -33,7 +44,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.lyrnox.qingliao.core.ui.Avatar
 import org.webrtc.EglBase
 import org.webrtc.RendererCommon
 import org.webrtc.SurfaceViewRenderer
@@ -53,7 +63,9 @@ fun CallOverlay(
 ) {
     val colors = MaterialTheme.colorScheme
     Box(
-        Modifier.fillMaxSize().background(Color(0xFF0B1211)),
+        Modifier.fillMaxSize().background(
+            Brush.verticalGradient(listOf(Color(0xFF193C3B), Color(0xFF0B191D), Color(0xFF071115)))
+        ),
         contentAlignment = Alignment.Center,
     ) {
         val remote = remoteVideo
@@ -82,7 +94,8 @@ fun CallOverlay(
                     )
                 }
                 Spacer(Modifier.height(18.dp))
-                Text(peerName, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                Text(peerName, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(6.dp))
                 Text(
                     if (state.kind == "video") "视频通话" else "语音通话",
@@ -100,9 +113,9 @@ fun CallOverlay(
         }
 
         // 本地视频小窗
-        if (localTrack != null && localEgl != null) {
+        if (state.cameraEnabled && localTrack != null && localEgl != null) {
             Box(
-                Modifier.align(Alignment.TopEnd).padding(top = 54.dp, end = 14.dp)
+                Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 54.dp, end = 14.dp)
                     .size(width = 108.dp, height = 148.dp)
                     .clip(RoundedCornerShape(14.dp)),
             ) {
@@ -121,35 +134,41 @@ fun CallOverlay(
                 text = "$peerName · " + (state.error ?: state.status.ifBlank { "通话中" }),
                 color = Color.White,
                 fontSize = 14.sp,
-                modifier = Modifier.align(Alignment.TopStart).padding(top = 24.dp, start = 18.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(14.dp)
+                    .clip(RoundedCornerShape(16.dp)).background(Color(0x990B191D))
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
             )
         }
 
+        val finished = state.phase == CallPhase.FAILED || state.phase == CallPhase.ENDED
         // 底部控制
         Row(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
-                .padding(top = 24.dp, bottom = 34.dp, start = 20.dp, end = 20.dp),
+                .navigationBarsPadding()
+                .padding(top = 24.dp, bottom = 22.dp, start = 12.dp, end = 12.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CallControlButton(
-                glyph = if (state.micEnabled) "🎙" else "🔇",
+            if (!finished) CallControlButton(
+                control = Control.Microphone,
                 label = if (state.micEnabled) "静音" else "取消静音",
                 active = state.micEnabled,
                 onClick = onToggleMic,
             )
-            if (state.kind == "video") {
+            if (!finished && state.kind == "video") {
                 CallControlButton(
-                    glyph = if (state.cameraEnabled) "📷" else "🚫",
-                    label = if (state.cameraEnabled) "关摄像头" else "开摄像头",
+                    control = Control.Camera,
+                    label = if (state.cameraEnabled) "暂停视频" else "恢复视频",
                     active = state.cameraEnabled,
                     onClick = onToggleCamera,
                 )
             }
             CallControlButton(
-                glyph = "📞",
-                label = "挂断",
+                control = Control.Hangup,
+                label = if (finished) "关闭" else "挂断",
                 active = false,
                 danger = true,
                 onClick = onEnd,
@@ -158,9 +177,11 @@ fun CallOverlay(
     }
 }
 
+private enum class Control { Microphone, Camera, Hangup }
+
 @Composable
 private fun CallControlButton(
-    glyph: String,
+    control: Control,
     label: String,
     active: Boolean,
     danger: Boolean = false,
@@ -171,15 +192,44 @@ private fun CallControlButton(
             Modifier.size(58.dp).clip(CircleShape)
                 .background(
                     when {
-                        danger -> Color(0xFFD93A3A)
+                        danger -> Color(0xFFCE3550)
                         active -> Color.White.copy(alpha = 0.18f)
-                        else -> Color(0xFF4A5552)
+                        else -> Color(0xFFE5F6F0)
                     }
                 )
-                .clickable(onClick = onClick)
+                .clickable(role = Role.Button, onClick = onClick)
                 .semantics { contentDescription = label },
             contentAlignment = Alignment.Center,
-        ) { Text(glyph, fontSize = 22.sp, color = Color.White) }
+        ) {
+            val tint = if (active || danger) Color.White else Color(0xFF163735)
+            Canvas(Modifier.size(26.dp)) {
+                val line = Stroke(width = 1.8f, cap = StrokeCap.Round)
+                scale(size.width / 24f, pivot = Offset.Zero) {
+                    when (control) {
+                        Control.Microphone -> {
+                            drawRoundRect(tint, Offset(9f, 2f), Size(6f, 12f), CornerRadius(3f), line)
+                            drawArc(tint, 0f, 180f, false, Offset(5f, 4f), Size(14f, 14f), style = line)
+                            drawLine(tint, Offset(12f, 18f), Offset(12f, 22f), 1.8f)
+                        }
+                        Control.Camera -> {
+                            drawRoundRect(tint, Offset(2f, 5f), Size(13f, 14f), CornerRadius(3f), line)
+                            drawPath(Path().apply {
+                                moveTo(15f, 10f); lineTo(22f, 6f); lineTo(22f, 18f); lineTo(15f, 14f)
+                            }, tint, style = line)
+                        }
+                        Control.Hangup -> drawPath(Path().apply {
+                            moveTo(1f, 13f)
+                            cubicTo(5f, 6f, 19f, 6f, 23f, 13f)
+                            lineTo(21f, 17f); lineTo(15f, 15f); lineTo(15f, 12f)
+                            lineTo(9f, 12f); lineTo(9f, 15f); lineTo(3f, 17f); close()
+                        }, tint)
+                    }
+                    if (!active && !danger) {
+                        drawLine(tint, Offset(3f, 3f), Offset(21f, 21f), 2f, StrokeCap.Round)
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(6.dp))
         Text(label, color = Color.White.copy(alpha = 0.86f), fontSize = 12.sp)
     }
@@ -199,6 +249,7 @@ private fun CallVideoView(
             setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
             setEnableHardwareScaler(true)
             setMirror(mirror)
+            if (mirror) setZOrderMediaOverlay(true)
         }
     }
     DisposableEffect(renderer) {

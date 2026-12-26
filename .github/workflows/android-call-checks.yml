@@ -1,0 +1,51 @@
+name: Android call checks
+on:
+  workflow_dispatch:
+  push:
+    branches: ['fix/android-call-*']
+    paths:
+      - 'android/**'
+      - '.github/workflows/android-call-checks.yml'
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare Android 14 virtual device
+        run: |
+          set -eu
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          chmod +x gradlew
+          sudo setfacl -m "u:$USER:rw" /dev/kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          yes | "$tools/sdkmanager" --licenses >/dev/null || true
+          image="system-images;android-34;google_apis;x86_64"
+          "$tools/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0' emulator "$image"
+          echo no | "$tools/avdmanager" create avd -n call-test --device pixel_6 -k "$image"
+      - name: Compile test APKs
+        run: ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest
+      - name: Verify audio and camera offers and failed-call cleanup on emulator
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          "$ANDROID_HOME/emulator/emulator" -avd call-test -no-window -gpu swiftshader_indirect -no-audio -no-snapshot -no-boot-anim -camera-front emulated -camera-back emulated > "$RUNNER_TEMP/avd.log" 2>&1 &
+          pid=$!
+          trap 'adb emu kill || true' EXIT
+          for n in $(seq 1 90); do
+            if ! kill -0 "$pid"; then tail -40 "$RUNNER_TEMP/avd.log"; exit 1; fi
+            if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]]; then break; fi
+            sleep 2
+          done
+          adb shell input keyevent 82
+          adb install -r app/build/outputs/apk/debug/app-debug.apk
+          adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          adb shell am instrument -w -e class com.lyrnox.qingliao.CallInstrumentedTest \
+            com.lyrnox.qingliao.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/native-checks.txt"
+          grep -Fq "OK (2 tests)" "$RUNNER_TEMP/native-checks.txt"

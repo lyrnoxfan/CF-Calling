@@ -59,8 +59,8 @@ android {
         manifestPlaceholders["appLabel"] = "轻聊"
         minSdk = 26
         targetSdk = 35
-        versionCode = 301
-        versionName = "3.0.0-alpha02"
+        versionCode = 302
+        versionName = "3.0.0-alpha03"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

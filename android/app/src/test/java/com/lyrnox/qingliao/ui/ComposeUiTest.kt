@@ -23,6 +23,9 @@ import com.lyrnox.qingliao.core.ui.QingliaoTheme
 import com.lyrnox.qingliao.feature.auth.AuthEvent
 import com.lyrnox.qingliao.feature.auth.AuthScreen
 import com.lyrnox.qingliao.feature.auth.AuthUiState
+import com.lyrnox.qingliao.feature.call.CallOverlay
+import com.lyrnox.qingliao.feature.call.CallUiState
+import com.lyrnox.qingliao.feature.call.CallPhase
 import com.lyrnox.qingliao.feature.chat.ui.ChatEmptyState
 import com.lyrnox.qingliao.feature.chat.ui.ChatInputBar
 import com.lyrnox.qingliao.feature.chat.ui.ChatPalette
@@ -58,6 +61,47 @@ class ComposeUiTest {
 
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    @Config(qualifiers = "w320dp-h600dp")
+    fun videoCallControlsRemainReachableAndReflectMutedDevices() {
+        var closed = false
+        composeRule.setContent {
+            var state by remember { mutableStateOf(CallUiState(kind = "video", phase = CallPhase.CONNECTING)) }
+            QingliaoTheme(darkTheme = true) {
+                CallOverlay(
+                    state, "很长的群聊名称".repeat(10), null, null, null,
+                    onToggleMic = { state = state.copy(micEnabled = !state.micEnabled) },
+                    onToggleCamera = { state = state.copy(cameraEnabled = !state.cameraEnabled) },
+                    onEnd = { closed = true },
+                )
+            }
+        }
+        composeRule.onNodeWithContentDescription("静音").assertIsDisplayed().performClick()
+        composeRule.onNodeWithContentDescription("暂停视频").assertIsDisplayed().performClick()
+        composeRule.onNodeWithContentDescription("取消静音").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("恢复视频").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("挂断").assertIsDisplayed().performClick()
+        assertTrue(closed)
+    }
+
+    @Test
+    fun failedAudioCallOnlyOffersDismissal() {
+        var closed = false
+        composeRule.setContent {
+            QingliaoTheme(darkTheme = false) {
+                CallOverlay(
+                    CallUiState(phase = CallPhase.FAILED, error = "连接超时"),
+                    "同学", null, null, null, {}, {}, { closed = true },
+                )
+            }
+        }
+        composeRule.onNodeWithText("连接超时").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("静音").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("暂停视频").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("关闭").performClick()
+        assertTrue(closed)
+    }
 
     @Test
     fun quietHoursAreOptInAndShowBothEndpoints() {

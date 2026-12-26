@@ -1,6 +1,6 @@
 # 轻聊 Qingliao
 
-[![Android](https://img.shields.io/badge/Android-3.0.0--alpha02-3DDC84?logo=android&logoColor=white)](docs/3.0-alpha.md)
+[![Android](https://img.shields.io/badge/Android-3.0.0--alpha03-3DDC84?logo=android&logoColor=white)](docs/3.0-alpha.md)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0.21-7F52FF?logo=kotlin&logoColor=white)](android/)
 [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?logo=cloudflare&logoColor=white)](src/)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -27,6 +27,8 @@
 - [贡献与许可](#贡献与许可)
 
 ## 功能特性
+
+[3.0.0 Alpha 03](docs/3.0-alpha.md) 修复账号私聊通话掉线、设备控制状态和群聊重新订阅，更新通话界面与网页文件直传进度。
 
 [3.0.0 Alpha 02](docs/3.0-alpha.md) 提供 Android 与网页互通的私聊码、好友申请和双人会话。使用步骤见[好友使用说明](docs/FRIENDS.md)。
 
