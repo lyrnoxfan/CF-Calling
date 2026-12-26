@@ -1,0 +1,71 @@
+name: Prepare signed Android release draft
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful Android release build run ID on main
+        required: true
+        type: string
+      version:
+        description: Exact Android versionName
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  draft:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ inputs.run_id }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Select a successful signed build from main
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]
+          source_sha=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" --jq '
+            select(.path == ".github/workflows/android-release.yml" and
+                   .event == "workflow_dispatch" and .head_branch == "main" and
+                   .head_repository.full_name == .repository.full_name and
+                   .conclusion == "success") | .head_sha')
+          [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]]
+          gh run download "$RUN_ID" --name "qingliao-android-$VERSION-release-$source_sha" --dir signed
+          echo "SOURCE_SHA=$source_sha" >> "$GITHUB_ENV"
+
+      - name: Verify signature, package identity, source and checksum
+        working-directory: signed
+        run: |
+          set -euo pipefail
+          apk="qingliao-android-$VERSION-release-${SOURCE_SHA:0:7}.apk"
+          test "$(cat source-commit.txt)" = "$SOURCE_SHA"
+          test "$(sha256sum "$apk")" = "$(cat SHA256SUMS.txt)"
+          sdk="$ANDROID_HOME/build-tools/35.0.0"
+          "$sdk/apksigner" verify --print-certs "$apk" > signature.txt
+          cert=$(awk '/certificate SHA-256 digest:/ {print $NF}' signature.txt)
+          test "$cert" = "76c1f82df878d1712f5ca20f25f76ed8f3b6d135c3e004f9e7830f73a3f1be50"
+          "$sdk/aapt" dump badging "$apk" > apk-manifest.txt
+          grep -Fq "package: name='com.lyrnox.qingliao'" apk-manifest.txt
+          grep -Fq "versionName='$VERSION'" apk-manifest.txt
+          if grep -q 'application-debuggable' apk-manifest.txt; then exit 1; fi
+          head -1 apk-manifest.txt
+          cat SHA256SUMS.txt
+          echo "APK=$apk" >> "$GITHUB_ENV"
+
+      - name: Stage a draft for review without publishing or replacing a release
+        working-directory: signed
+        run: |
+          set -euo pipefail
+          tag="android-v$VERSION"
+          flags=(--draft --target "$SOURCE_SHA" --title "轻聊 Android $VERSION")
+          if [[ "$VERSION" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$tag" "${flags[@]}" --notes "Build $RUN_ID · $SOURCE_SHA" \
+            "$APK" SHA256SUMS.txt signature.txt apk-manifest.txt source-commit.txt
