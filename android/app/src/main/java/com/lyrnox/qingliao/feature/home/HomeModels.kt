@@ -14,11 +14,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-/** 会话列表筛选：全部 / 未读 / 房间。 */
+/** 默认只显示活跃会话，归档单独筛选。 */
 enum class HomeFilter(val label: String) {
     ALL("全部"),
     UNREAD("未读"),
     ROOMS("房间"),
+    FRIENDS("好友"),
+    ARCHIVED("归档"),
 }
 
 /** 首页三 Tab 共享的不可变状态。 */
@@ -38,6 +40,8 @@ data class HomeUiState(
     val refreshing: Boolean = false,
     val offline: Boolean = false,
     val error: String? = null,
+    // 旧数据源可能只提供归档数量，只有能列出归档内容时才展示筛选。
+    val canBrowseArchived: Boolean = false,
 ) {
     val hasActiveFilter: Boolean get() = query.isNotBlank() || filter != HomeFilter.ALL
 }
@@ -178,25 +182,34 @@ internal fun filterConversations(
     conversations: List<Conversation>,
     query: String,
     filter: HomeFilter,
+    archived: List<Conversation> = emptyList(),
 ): List<Conversation> {
-    val q = query.trim().lowercase()
-    return conversations.filter { c ->
+    val q = query.trim()
+    val source = if (filter == HomeFilter.ARCHIVED) archived else conversations
+    return source.filter { c ->
         val matchesFilter = when (filter) {
             HomeFilter.ALL -> true
             HomeFilter.UNREAD -> c.unread > 0
             HomeFilter.ROOMS -> c.kind == "room"
+            HomeFilter.FRIENDS -> c.kind == "friend"
+            HomeFilter.ARCHIVED -> c.archived && c.roomId != "lobby"
         }
-        matchesFilter && (q.isEmpty() || c.name.lowercase().contains(q) || c.preview.lowercase().contains(q))
+        val matchesQuery =
+            q.isEmpty() || c.name.contains(q, ignoreCase = true) ||
+                c.preview.contains(q, ignoreCase = true) ||
+                (c.kind == "room" && c.roomId.contains(q, ignoreCase = true))
+        matchesFilter && matchesQuery
     }
 }
 
 internal fun buildHomeUiState(snapshot: HomeSnapshot, query: String, filter: HomeFilter): HomeUiState {
-    val active = snapshot.conversations.filter { !it.archived }
+    val (archived, active) = snapshot.conversations.partition { it.archived }
     return HomeUiState(
         nickname = snapshot.nickname,
         identity = snapshot.identity,
         conversations = active,
-        visibleConversations = filterConversations(active, query, filter),
+        visibleConversations = filterConversations(active, query, filter, archived),
+        canBrowseArchived = archived.isNotEmpty(),
         friends = snapshot.friends,
         query = query,
         filter = filter,

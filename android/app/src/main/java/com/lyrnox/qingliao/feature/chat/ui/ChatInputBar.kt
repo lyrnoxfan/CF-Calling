@@ -36,6 +36,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -52,9 +55,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-
-/** 文字消息上限，与 DATA-CONTRACT / ARCHITECTURE §1.4 保持一致。 */
-const val CHAT_MAX_TEXT_LENGTH: Int = 4000
 
 /**
  * 底部输入区（Telegram 式胶囊输入框）。
@@ -111,14 +111,25 @@ fun ChatInputBar(
                         onStopRecording = onStopRecording,
                     )
                 } else {
+                    val quote = MessageQuote.parse(draft)
+                    val prefix = quote?.prefix.orEmpty()
+                    val body = draft.removePrefix(prefix)
+                    val focus = remember { FocusRequester() }
+                    if (quote != null) {
+                        Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp)) {
+                            QuoteCard(quote, palette.composerText) { onDraftChange(body) }
+                        }
+                        LaunchedEffect(quote) { focus.requestFocus() }
+                    }
                     ChatComposerRow(
-                        draft = draft,
+                        focus = focus,
+                        draft = body,
                         sending = sending,
                         draftError = draftError,
                         uploading = uploadProgress != null,
                         palette = palette,
-                        maxLength = maxLength,
-                        onDraftChange = onDraftChange,
+                        maxLength = (maxLength - prefix.length).coerceAtLeast(0),
+                        onDraftChange = { onDraftChange(prefix + it) },
                         onSend = onSend,
                         onAttachClick = onAttachClick,
                         onMicClick = onMicClick,
@@ -223,6 +234,7 @@ private fun ChatRecordingRow(
 
 @Composable
 private fun ChatComposerRow(
+    focus: FocusRequester,
     draft: String,
     sending: Boolean,
     draftError: String? = null,
@@ -290,10 +302,9 @@ private fun ChatComposerRow(
             BasicTextField(
                 value = draft,
                 onValueChange = { next ->
-                    val clipped = if (next.length > maxLength) next.take(maxLength) else next
-                    onDraftChange(clipped)
+                    onDraftChange(next.clipUtf16(maxLength))
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
                 enabled = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = palette.composerText),
                 maxLines = 5,

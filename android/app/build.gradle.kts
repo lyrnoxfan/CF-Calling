@@ -52,13 +52,15 @@ if (releaseSigningConfigured && releaseCertSha256 == null) {
 android {
     namespace = "com.lyrnox.qingliao"
     compileSdk = 35
+    buildToolsVersion = "35.0.0"
 
     defaultConfig {
         applicationId = "com.lyrnox.qingliao"
+        manifestPlaceholders["appLabel"] = "轻聊"
         minSdk = 26
         targetSdk = 35
-        versionCode = 207
-        versionName = "2.0.7"
+        versionCode = 210
+        versionName = "2.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -87,6 +89,13 @@ android {
     }
 
     buildTypes {
+        debug {
+            if (providers.gradleProperty("qingliao.preview").orNull == "true") {
+                applicationIdSuffix = ".preview"
+                versionNameSuffix = "-preview"
+                manifestPlaceholders["appLabel"] = "轻聊预览"
+            }
+        }
         release {
             isDebuggable = false
             isMinifyEnabled = false

@@ -204,3 +204,21 @@ main{
 @media(prefers-reduced-motion:reduce){
   .message.is-target .bubble{outline:2px solid var(--focus);outline-offset:2px}
 }
+
+.bubble .quote-card,#forwardPreview {
+  display:grid; gap:3px; margin:0 0 8px; padding:8px 12px;
+  border-inline-start:3px solid var(--green); border-radius:4px 12px 12px 4px;
+  background:color-mix(in srgb,var(--ink) 6%,transparent); font-size:.9em;
+  overflow-wrap:anywhere; white-space:pre-wrap; text-align:start;
+}
+.quote-card strong {font-size:.92em}
+#forwardPreview {max-height:24dvh; overflow:auto}
+#forwardRoom {
+  display:block; width:100%; margin-block:8px; padding:12px; border:1px solid var(--line);
+  border-radius:12px; color:var(--ink); background:var(--surface); font:inherit;
+}
+#forwardHint {font-size:14px; color:var(--muted)}
+.pending button {margin-inline-start:6px; min-height:36px}
+.message-menu {max-height:calc(100dvh - 20px); overflow:auto}
+#quickReplies {display:flex; border-bottom:1px solid var(--line); margin-bottom:4px; padding-bottom:4px}
+#quickReplies button {width:42px; height:42px; padding:0; font-size:21px; text-align:center}

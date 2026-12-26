@@ -468,6 +468,7 @@ class AppShellViewModel(
      * 回到前台由 ChatRoute 的 onStart → ChatController.resume 触发缓存优先 + 重连。
      */
     fun onAppBackground() {
+        chatRepository?.setForeground(false)
         val roomId = _state.value.activeRoomId ?: return
         backgroundJob?.cancel()
         backgroundJob = viewModelScope.launch {
@@ -482,6 +483,14 @@ class AppShellViewModel(
     fun onAppForeground() {
         backgroundJob?.cancel()
         backgroundJob = null
+        val repo = chatRepository ?: return
+        repo.setForeground(true)
+        val room = _state.value.activeRoomId ?: return
+        if (_state.value.signedIn && repo.activeRoomId.value == room) {
+            viewModelScope.launch {
+                repo.markRead(room)
+            }
+        }
     }
 
     override fun onCleared() {

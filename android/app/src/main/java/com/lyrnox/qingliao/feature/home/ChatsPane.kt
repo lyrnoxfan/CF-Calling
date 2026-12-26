@@ -18,8 +18,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -35,10 +36,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,6 +68,7 @@ fun ChatsPaneContent(
     selectedRoomId: String? = null,
     onCreateRoom: (() -> Unit)? = null,
     onJoinRoom: (() -> Unit)? = null,
+    onQuickAction: ((HomeDialog) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val clipboard = LocalClipboardManager.current
@@ -81,16 +87,23 @@ fun ChatsPaneContent(
         if (state.offline) {
             HomeBanner(text = "当前无网络，显示本地内容")
         }
-        HomeSearchField(
-            value = state.query,
-            onValueChange = { onEvent(HomeEvent.QueryChanged(it)) },
-            placeholder = "搜索会话、消息或好友",
-        )
-        HomeFilterRow(
-            selected = state.filter,
-            onSelect = { onEvent(HomeEvent.FilterChanged(it)) },
-        )
-        Spacer(Modifier.height(4.dp))
+        Column(Modifier.fillMaxWidth().background(colors.surface)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                HomeSearchField(
+                    value = state.query,
+                    onValueChange = { onEvent(HomeEvent.QueryChanged(it)) },
+                    placeholder = "搜索名称、房号或消息预览",
+                    modifier = Modifier.weight(1f),
+                )
+                if (onQuickAction != null) NewConversationButton(onQuickAction)
+            }
+            HomeFilterRow(
+                selected = state.filter,
+                onSelect = { onEvent(HomeEvent.FilterChanged(it)) },
+                archivedCount = if (state.canBrowseArchived) state.archivedCount else 0,
+                unreadCount = state.conversations.count { it.unread > 0 },
+            )
+        }
         when {
             state.loading && state.conversations.isEmpty() -> {
                 Column(
@@ -104,7 +117,15 @@ fun ChatsPaneContent(
                 }
             }
             state.visibleConversations.isEmpty() -> {
-                if (state.hasActiveFilter) {
+                if (state.filter == HomeFilter.UNREAD && state.query.isBlank()) {
+                    HomeEmptyState(
+                        icon = QIconType.CHATS,
+                        title = "消息都看完了",
+                        subtitle = "有新消息时，会话会出现在这里。",
+                        actionLabel = "查看全部会话",
+                        onAction = { onEvent(HomeEvent.ClearFilters) },
+                    )
+                } else if (state.hasActiveFilter) {
                     HomeEmptyState(
                         icon = QIconType.SEARCH,
                         title = "没有找到会话",
@@ -124,12 +145,13 @@ fun ChatsPaneContent(
             }
             else -> {
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 2.dp, bottom = 96.dp),
+                    modifier = Modifier.fillMaxSize().background(colors.background),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
                 ) {
                     items(state.visibleConversations, key = { it.roomId }) { conversation ->
                         ConversationRowItem(
                             conversation = conversation,
+                            query = state.query.trim(),
                             selected = conversation.roomId == selectedRoomId,
                             onClick = { onOpenConversation(conversation.roomId) },
                             // 公共大厅不支持置顶/免打扰/归档/已读/删除/口令等会话操作，不弹出菜单。
@@ -167,26 +189,39 @@ fun ConversationRowItem(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    query: String = "",
 ) {
     val colors = MaterialTheme.colorScheme
     val background = when {
-        selected -> colors.primaryContainer.copy(alpha = 0.48f)
-        conversation.pinned -> colors.surfaceContainerLow
-        else -> Color.Transparent
+        selected -> colors.primaryContainer
+        conversation.pinned -> colors.secondaryContainer.copy(alpha = 0.52f)
+        else -> colors.surface
     }
     val hasUnread = conversation.unread > 0 && !conversation.muted
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 2.dp)
-            .clip(RoundedCornerShape(18.dp))
+            .padding(horizontal = 12.dp, vertical = 3.dp)
+            .clip(MaterialTheme.shapes.medium)
             .background(background)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 10.dp, vertical = 10.dp),
+            .semantics {
+                this.selected = selected
+                stateDescription = when (conversation.kind) {
+                    "room" -> "房间"
+                    "friend" -> "好友"
+                    else -> "大厅"
+                }
+            }
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+                onLongClickLabel = if (onLongClick != null) "会话操作" else null,
+            )
+            .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box {
-            Avatar(conversation.name, 52.dp)
+            Avatar(conversation.name, 48.dp)
             if (conversation.kind == "room" || conversation.kind == "lobby") {
                 Surface(
                     shape = CircleShape,
@@ -197,11 +232,10 @@ fun ConversationRowItem(
                         .clearAndSetSemantics {},
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            if (conversation.kind == "lobby") "厅" else "房",
-                            color = colors.onPrimary,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
+                        QIcon(
+                            if (conversation.kind == "lobby") QIconType.CONTACTS else QIconType.ROOM,
+                            tint = colors.onPrimary,
+                            size = 14.dp,
                         )
                     }
                 }
@@ -211,13 +245,13 @@ fun ConversationRowItem(
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (conversation.pinned) {
-                    QIcon(QIconType.PIN, size = 12.dp, tint = colors.primary)
+                    QIcon(QIconType.PIN, size = 15.dp, tint = colors.primary, contentDescription = "已置顶")
                     Spacer(Modifier.width(3.dp))
                 }
                 Text(
-                    text = conversation.name,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    text = highlightedMatch(conversation.name, query),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.SemiBold,
                     color = colors.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -225,13 +259,19 @@ fun ConversationRowItem(
                 )
                 if (conversation.muted) {
                     Spacer(Modifier.width(4.dp))
-                    QIcon(QIconType.MUTE, size = 13.dp, tint = colors.onSurfaceVariant)
+                    QIcon(QIconType.MUTE, size = 15.dp, tint = colors.onSurfaceVariant, contentDescription = "免打扰")
                 }
             }
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(4.dp))
+            val showRoomId = conversation.kind == "room" && query.isNotEmpty() &&
+                conversation.roomId.contains(query, ignoreCase = true) &&
+                !conversation.name.contains(query, ignoreCase = true)
             Text(
-                text = conversationPreview(conversation),
-                fontSize = 13.sp,
+                text = highlightedMatch(
+                    if (showRoomId) "房号 ${conversation.roomId}" else conversationPreview(conversation),
+                    query,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
                 color = if (hasUnread) colors.onSurface else colors.onSurfaceVariant,
                 fontWeight = if (hasUnread) FontWeight.Medium else FontWeight.Normal,
                 maxLines = 1,
@@ -242,7 +282,8 @@ fun ConversationRowItem(
         Column(horizontalAlignment = Alignment.End) {
             Text(
                 text = homeConversationTime(conversation.time),
-                fontSize = 11.sp,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
                 color = if (hasUnread) colors.primary else colors.onSurfaceVariant,
                 fontWeight = if (hasUnread) FontWeight.SemiBold else FontWeight.Normal,
             )
@@ -251,6 +292,25 @@ fun ConversationRowItem(
                 HomeUnreadBadge(conversation.unread, muted = conversation.muted)
             }
         }
+    }
+}
+
+@Composable
+private fun highlightedMatch(value: String, query: String): AnnotatedString {
+    val index = if (query.isEmpty()) -1 else value.indexOf(query, ignoreCase = true)
+    if (index < 0) return AnnotatedString(value)
+    val colors = MaterialTheme.colorScheme
+    return buildAnnotatedString {
+        append(value)
+        addStyle(
+            SpanStyle(
+                background = colors.tertiaryContainer,
+                color = colors.onTertiaryContainer,
+                fontWeight = FontWeight.Bold,
+            ),
+            index,
+            index + query.length,
+        )
     }
 }
 
@@ -283,7 +343,7 @@ fun ConversationMenuDialog(
             )
         },
         text = {
-            Column(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                 MenuActionRow(
                     label = if (conversation.pinned) "取消置顶" else "置顶会话",
                     icon = QIconType.PIN,

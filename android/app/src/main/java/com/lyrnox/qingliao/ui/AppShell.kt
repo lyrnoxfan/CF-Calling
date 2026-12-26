@@ -43,6 +43,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.NavigationRailItem
@@ -76,6 +78,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -105,6 +109,7 @@ import com.lyrnox.qingliao.feature.call.RemoteCallVideo
 import com.lyrnox.qingliao.feature.chat.ChatViewModel
 import com.lyrnox.qingliao.feature.chat.RepositoryChatRuntime
 import com.lyrnox.qingliao.feature.chat.ui.ChatRoute
+import com.lyrnox.qingliao.feature.chat.ui.ForwardTextDialog
 import com.lyrnox.qingliao.feature.chat.ui.ChatUiMessage
 import com.lyrnox.qingliao.feature.chat.ui.formatFileSize
 import com.lyrnox.qingliao.feature.contacts.ContactsPane
@@ -116,6 +121,8 @@ import com.lyrnox.qingliao.feature.media.VoiceMessageButton
 import com.lyrnox.qingliao.feature.media.VoicePlaybackController
 import com.lyrnox.qingliao.feature.media.VoiceRecorder
 import com.lyrnox.qingliao.feature.media.formatPlaybackTime
+import com.lyrnox.qingliao.feature.home.QIcon
+import com.lyrnox.qingliao.feature.home.QIconType
 import com.lyrnox.qingliao.feature.settings.SettingsPane
 import com.lyrnox.qingliao.ui.auth.RepositoryAuthRoute
 import com.lyrnox.qingliao.ui.home.RepositoryChatsPane
@@ -285,9 +292,9 @@ private val HomeTab.subtitle: String
     }
 
 private fun HomeTab.icon() = when (this) {
-    HomeTab.CHATS -> QingliaoIcons.List
-    HomeTab.CONTACTS -> QingliaoIcons.Person
-    HomeTab.SETTINGS -> QingliaoIcons.Settings
+    HomeTab.CHATS -> QIconType.CHATS
+    HomeTab.CONTACTS -> QIconType.CONTACTS
+    HomeTab.SETTINGS -> QIconType.PROFILE
 }
 
 // ---------------------------------------------------------------------- 启动 / 登录
@@ -409,7 +416,7 @@ private fun NarrowHome(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            AppTopBar(tab = state.tab, nickname = state.nickname)
+            AppTopBar(tab = state.tab, nickname = state.nickname, openProfile = { viewModel.selectTab(HomeTab.SETTINGS) })
         },
         bottomBar = {
             AppBottomBar(
@@ -447,10 +454,14 @@ private fun WideHome(
             modifier = Modifier.width(360.dp).fillMaxHeight(),
         ) {
             Column(Modifier.fillMaxSize()) {
-                AppTopBar(tab = state.tab, nickname = state.nickname)
+                AppTopBar(tab = state.tab, nickname = state.nickname, openProfile = { viewModel.selectTab(HomeTab.SETTINGS) })
                 MigrationBanner(state = state, viewModel = viewModel)
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    HomeTabContent(tab = state.tab, onOpenConversation = viewModel::openConversation)
+                    HomeTabContent(
+                        tab = state.tab,
+                        onOpenConversation = viewModel::openConversation,
+                        selectedRoomId = state.activeRoomId,
+                    )
                 }
             }
         }
@@ -502,16 +513,20 @@ private fun MigrationBanner(state: AppShellState, viewModel: AppShellViewModel) 
 }
 
 @Composable
-private fun HomeTabContent(tab: HomeTab, onOpenConversation: (String) -> Unit) {
+private fun HomeTabContent(
+    tab: HomeTab,
+    onOpenConversation: (String) -> Unit,
+    selectedRoomId: String? = null,
+) {
     when (tab) {
-        HomeTab.CHATS -> RepositoryChatsPane(onOpenConversation = onOpenConversation)
+        HomeTab.CHATS -> RepositoryChatsPane(onOpenConversation = onOpenConversation, selectedRoomId = selectedRoomId)
         HomeTab.CONTACTS -> ContactsPane(onOpenConversation = onOpenConversation)
         HomeTab.SETTINGS -> SettingsPane(onOpenConversation = onOpenConversation)
     }
 }
 
 @Composable
-private fun AppTopBar(tab: HomeTab, nickname: String) {
+private fun AppTopBar(tab: HomeTab, nickname: String, openProfile: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(
         color = colors.surface,
@@ -526,12 +541,21 @@ private fun AppTopBar(tab: HomeTab, nickname: String) {
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Avatar(name = nickname.ifBlank { "轻聊" }, size = 40.dp, useUserAvatar = true)
-            Spacer(Modifier.width(12.dp))
+            Box(
+                modifier = Modifier.size(48.dp).clip(CircleShape).then(
+                    if (tab == HomeTab.SETTINGS) Modifier
+                    else Modifier.clickable(onClick = openProfile)
+                        .semantics { contentDescription = "打开个人资料" }
+                ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Avatar(name = nickname.ifBlank { "轻聊" }, size = 44.dp, useUserAvatar = true)
+            }
+            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     text = if (tab == HomeTab.CHATS) "轻聊" else tab.label,
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.headlineMedium,
                     color = colors.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -553,6 +577,28 @@ private fun AppTopBar(tab: HomeTab, nickname: String) {
 }
 
 @Composable
+private fun AppTabIcon(tab: HomeTab, unreadTotal: Int) {
+    val colors = MaterialTheme.colorScheme
+    BadgedBox(
+        badge = {
+            if (tab == HomeTab.CHATS && unreadTotal > 0) {
+                Badge(
+                    containerColor = colors.error,
+                    contentColor = colors.onError,
+                    modifier = Modifier.clearAndSetSemantics {
+                        contentDescription = "未读消息 $unreadTotal 条"
+                    },
+                ) {
+                    Text(if (unreadTotal > 99) "99+" else unreadTotal.toString())
+                }
+            }
+        },
+    ) {
+        QIcon(tab.icon(), size = 24.dp)
+    }
+}
+
+@Composable
 private fun AppBottomBar(
     activeTab: HomeTab,
     unreadTotal: Int,
@@ -561,34 +607,22 @@ private fun AppBottomBar(
     val colors = MaterialTheme.colorScheme
     NavigationBar(
         containerColor = colors.surface,
-        tonalElevation = 3.dp,
+        tonalElevation = 0.dp,
     ) {
         HomeTab.entries.forEach { tab ->
             val selected = tab == activeTab
             NavigationBarItem(
                 selected = selected,
                 onClick = { onTabSelected(tab) },
-                icon = {
-                    BadgedBox(
-                        badge = {
-                            if (tab == HomeTab.CHATS && unreadTotal > 0) {
-                                Badge(
-                                    containerColor = colors.error,
-                                    contentColor = colors.onError,
-                                ) {
-                                    Text(if (unreadTotal > 99) "99+" else unreadTotal.toString())
-                                }
-                            }
-                        },
-                    ) {
-                        Icon(
-                            imageVector = tab.icon(),
-                            contentDescription = null,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                },
-                label = { Text(tab.label) },
+                icon = { AppTabIcon(tab, unreadTotal) },
+                label = { Text(tab.label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
+                colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = colors.onPrimary,
+                    indicatorColor = colors.primary,
+                    selectedTextColor = colors.primary,
+                    unselectedIconColor = colors.onSurfaceVariant,
+                    unselectedTextColor = colors.onSurfaceVariant,
+                ),
             )
         }
     }
@@ -612,27 +646,15 @@ private fun AppNavigationRail(
                 selected = selected,
                 onClick = { onTabSelected(tab) },
                 modifier = Modifier.padding(vertical = 4.dp),
-                icon = {
-                    BadgedBox(
-                        badge = {
-                            if (tab == HomeTab.CHATS && unreadTotal > 0) {
-                                Badge(
-                                    containerColor = colors.error,
-                                    contentColor = colors.onError,
-                                ) {
-                                    Text(if (unreadTotal > 99) "99+" else unreadTotal.toString())
-                                }
-                            }
-                        },
-                    ) {
-                        Icon(
-                            imageVector = tab.icon(),
-                            contentDescription = null,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                },
-                label = { Text(tab.label) },
+                icon = { AppTabIcon(tab, unreadTotal) },
+                label = { Text(tab.label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
+                colors = NavigationRailItemDefaults.colors(
+                    selectedIconColor = colors.onPrimary,
+                    indicatorColor = colors.primary,
+                    selectedTextColor = colors.primary,
+                    unselectedIconColor = colors.onSurfaceVariant,
+                    unselectedTextColor = colors.onSurfaceVariant,
+                ),
             )
         }
     }
@@ -836,6 +858,9 @@ private fun RepositoryChatPane(
     Box(Modifier.fillMaxSize()) {
     ChatRoute(
         viewModel = chatViewModel,
+        forwardDialog = { source, dismiss ->
+            ForwardTextDialog(container.chatRepository, source, dismiss)
+        },
         showBack = showBack,
         onBack = onBack,
         onOpenMedia = { message ->

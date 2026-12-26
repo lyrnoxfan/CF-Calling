@@ -26,6 +26,7 @@ import com.lyrnox.qingliao.data.model.Conversation as DomainConversation
 import com.lyrnox.qingliao.data.model.ConversationKind
 import com.lyrnox.qingliao.data.model.Friend
 import com.lyrnox.qingliao.feature.home.ChatsPaneContent
+import com.lyrnox.qingliao.feature.home.filterConversations
 import com.lyrnox.qingliao.feature.home.HomeDialog
 import com.lyrnox.qingliao.feature.home.HomeDialogHost
 import com.lyrnox.qingliao.feature.home.HomeEvent
@@ -110,15 +111,7 @@ class RepositoryChatsViewModel(
         }
         val signedIn = raw.auth is AuthState.SignedIn
         val profile = (raw.auth as? AuthState.SignedIn)?.profile
-        val q = raw.query.trim().lowercase()
-        val visible = active.filter { c ->
-            val matchesFilter = when (raw.filter) {
-                HomeFilter.ALL -> true
-                HomeFilter.UNREAD -> c.unread > 0
-                HomeFilter.ROOMS -> c.kind == "room"
-            }
-            matchesFilter && (q.isEmpty() || c.name.lowercase().contains(q) || c.preview.lowercase().contains(q))
-        }
+        val visible = filterConversations(active, raw.query, raw.filter, archived)
         return HomeUiState(
             nickname = profile?.nickname.orEmpty(),
             identity = profile?.id.orEmpty(),
@@ -128,6 +121,7 @@ class RepositoryChatsViewModel(
             query = raw.query,
             filter = raw.filter,
             archivedCount = archived.size,
+            canBrowseArchived = true,
             unreadTotal = active.filter { it.roomId != "lobby" }.sumOf { it.unread.coerceAtLeast(0) },
             themeMode = raw.theme.coerceIn(0, 2),
             signedIn = signedIn,
@@ -271,7 +265,7 @@ class RepositoryChatsViewModel(
  * 复用 T7 的 [ChatsPaneContent] 与 [HomeDialogHost]，数据全部来自 [ChatRepository]。
  */
 @Composable
-fun RepositoryChatsPane(onOpenConversation: (String) -> Unit) {
+fun RepositoryChatsPane(onOpenConversation: (String) -> Unit, selectedRoomId: String? = null) {
     val context = LocalContext.current
     val container = remember(context) {
         (context.applicationContext as QingliaoApplication).container
@@ -284,6 +278,8 @@ fun RepositoryChatsPane(onOpenConversation: (String) -> Unit) {
         state = state,
         onEvent = vm::onEvent,
         onOpenConversation = onOpenConversation,
+        selectedRoomId = selectedRoomId,
+        onQuickAction = { dialog = it },
         onCreateRoom = { dialog = HomeDialog.CreateRoom },
         onJoinRoom = { dialog = HomeDialog.JoinRoom },
     )

@@ -42,6 +42,7 @@ interface ChatConnectionHost {
 }
 
 private sealed interface MachineCmd {
+    data class Typing(val gen: Long, val roomId: String) : MachineCmd
     data class Open(val roomId: String, val done: CompletableDeferred<Unit>) : MachineCmd
     data class Close(val roomId: String?, val done: CompletableDeferred<Unit>) : MachineCmd
     data class Reconnect(val roomId: String, val done: CompletableDeferred<Unit>) : MachineCmd
@@ -86,6 +87,7 @@ class ChatConnectionMachine(
     private val heartbeatTimeoutMs: Long = ApiConstants.HEARTBEAT_TIMEOUT_MS,
     private val readyTimeoutMs: Long = ApiConstants.CONNECT_READY_TIMEOUT_MS,
     private val stableConnectionMs: Long = ApiConstants.STABLE_CONNECTION_MS,
+    private val elapsedMs: () -> Long = { System.nanoTime() / 1_000_000L },
 ) {
     private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Idle)
     val state: StateFlow<ConnectionState> = _state.asStateFlow()
@@ -139,6 +141,12 @@ class ChatConnectionMachine(
         }
     }
 
+    fun sendTyping(roomId: String) {
+        if (_state.value == ConnectionState.Connected && activeRoom == roomId) {
+            commands.trySend(MachineCmd.Typing(activeGen, roomId))
+        }
+    }
+
     suspend fun open(roomId: String) {
         val done = CompletableDeferred<Unit>()
         commands.send(MachineCmd.Open(roomId, done))
@@ -179,6 +187,11 @@ class ChatConnectionMachine(
 
     private suspend fun handle(cmd: MachineCmd) {
         when (cmd) {
+            is MachineCmd.Typing -> {
+                if (isCurrent(cmd.gen, cmd.roomId) && _state.value == ConnectionState.Connected) {
+                    socket?.sendTyping() // ApiClient 在每条 Socket 上独立节流。
+                }
+            }
             is MachineCmd.Open -> {
                 handleOpen(cmd.roomId)
                 cmd.done.complete(Unit)
@@ -338,7 +351,7 @@ class ChatConnectionMachine(
         }
         val gen = ++generationCounter
         activeGen = gen
-        lastInboundAt = System.currentTimeMillis()
+        lastInboundAt = elapsedMs()
         val listener = object : ChatSocketListener {
             override fun onOpen(socket: ChatSocket) {
                 commands.trySend(MachineCmd.Opened(gen, roomId, socket))
@@ -378,12 +391,12 @@ class ChatConnectionMachine(
             }
             return
         }
-        lastInboundAt = System.currentTimeMillis()
+        lastInboundAt = elapsedMs()
     }
 
     private suspend fun handleEvent(cmd: MachineCmd.Event) {
         if (!isCurrentSocket(cmd.gen, cmd.roomId, cmd.socket)) return
-        lastInboundAt = System.currentTimeMillis()
+        lastInboundAt = elapsedMs()
         when (val event = cmd.event) {
             ChatSocketEvent.Ready -> {
                 // 每条连接只接受一次 ready，重复帧不能取消正在进行的历史补拉。
@@ -423,23 +436,24 @@ class ChatConnectionMachine(
 
     private fun startHeartbeat(gen: Long, roomId: String) {
         heartbeatJob?.cancel()
-        lastInboundAt = System.currentTimeMillis()
+        lastInboundAt = elapsedMs()
         heartbeatJob = scope.launch {
-            var lastPing = System.currentTimeMillis()
+            var lastPing = elapsedMs()
             val tickMs = (pingIntervalMs / 2).coerceIn(50L, 5_000L)
             while (isActive) {
                 delay(tickMs)
-                val now = System.currentTimeMillis()
+                val now = elapsedMs()
                 if (now - lastInboundAt >= heartbeatTimeoutMs) {
                     commands.trySend(MachineCmd.HeartbeatTimeout(gen, roomId))
                     break
                 }
                 if (now - lastPing >= pingIntervalMs) {
                     lastPing = now
-                    try {
-                        socket?.sendPing()
-                    } catch (_: Throwable) {
-                        // 下次心跳超时/失败回调会重连。
+                    val current = socket ?: break
+                    if (!isCurrentSocket(gen, roomId, current)) break
+                    if (!runCatching { current.sendPing() }.getOrDefault(false)) {
+                        commands.trySend(MachineCmd.HeartbeatTimeout(gen, roomId))
+                        break
                     }
                 }
             }
@@ -516,7 +530,7 @@ class ChatConnectionMachine(
     ) {
         if (!isCurrent(gen, roomId)) return
         cancelReconnect()
-        val now = System.currentTimeMillis()
+        val now = elapsedMs()
         while (authRecoveryWindow.isNotEmpty() && now - authRecoveryWindow.first() > AUTH_RECOVERY_WINDOW_MS) {
             authRecoveryWindow.removeFirst()
         }

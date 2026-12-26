@@ -473,6 +473,8 @@ private fun SettingsContent(
         }
 
         Spacer(Modifier.height(14.dp))
+        SectionTitle("消息提醒")
+        SettingsCard { NotificationSettings() }
         SectionTitle("会话")
         SettingsCard {
             SettingsRow("🗂️", "归档会话", value = state.archived.size.toString()) {

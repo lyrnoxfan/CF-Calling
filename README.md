@@ -1,6 +1,6 @@
 # 轻聊 Qingliao
 
-[![Android](https://img.shields.io/badge/Android-2.0.7-3DDC84?logo=android&logoColor=white)](https://github.com/lyrnoxfan/cloudflare-anon-chat/releases/tag/android-v2.0.7)
+[![Android](https://img.shields.io/badge/Android-2.1.0_preview-3DDC84?logo=android&logoColor=white)](docs/2.1.md)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0.21-7F52FF?logo=kotlin&logoColor=white)](android/)
 [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?logo=cloudflare&logoColor=white)](src/)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -28,6 +28,8 @@
 
 ## 功能特性
 
+[2.1.0 预览版说明](docs/2.1.md)涵盖新版会话列表、快捷回复、文字转发、消息恢复和后台提醒。
+
 ### 账号与身份
 
 - 匿名模式：输入昵称即可进入公共大厅或私人房间，无需注册。
@@ -40,6 +42,7 @@
 - 支持文字、图片、语音、视频与普通文件消息。
 - 创建房间时可指定 3–24 位字母、数字或连字符的自定义房号。
 - 消息发送采用本地 Outbox，支持离线草稿、自动重试、取消与重发。
+- 长按消息（网页也可以右键）可引用、选择表情回复或转发文字。引用保留发送时的文字摘要，原消息删除后已发送的引用仍可见。
 - 支持历史消息分页、房间内搜索并定位、消息删除、在线成员与「正在输入」提示。
 - 支持未读计数、会话置顶、静音、归档、全部已读与本地会话清理。
 

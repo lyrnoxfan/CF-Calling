@@ -29,8 +29,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** 轻聊 2.0 本地线性图标，避免新增图标依赖。 */
@@ -276,17 +277,25 @@ fun HomeUnreadBadge(count: Int, muted: Boolean = false, modifier: Modifier = Mod
     }
 }
 
-internal fun homeConversationTime(ts: Long): String {
-    if (ts <= 0) return ""
-    val date = Date(ts)
-    val now = Date()
-    val dayFormat = SimpleDateFormat("yyyyMMdd", Locale.US)
-    if (dayFormat.format(date) == dayFormat.format(now)) {
-        return SimpleDateFormat("HH:mm", Locale.US).format(date)
-    }
-    val diff = now.time - ts
-    if (diff in 0 until 2 * 86_400_000L) return "昨天"
-    if (diff in 0 until 7 * 86_400_000L) return SimpleDateFormat("E", Locale.CHINA).format(date)
-    return SimpleDateFormat("yyyy/MM/dd", Locale.US).format(date)
-}
+private val clockFormat = DateTimeFormatter.ofPattern("HH:mm", Locale.CHINA)
+private val weekdayFormat = DateTimeFormatter.ofPattern("E", Locale.CHINA)
+private val monthDayFormat = DateTimeFormatter.ofPattern("M/d", Locale.CHINA)
+private val fullDateFormat = DateTimeFormatter.ofPattern("yy/M/d", Locale.CHINA)
 
+internal fun homeConversationTime(
+    ts: Long,
+    now: Long = System.currentTimeMillis(),
+    zone: ZoneId = ZoneId.systemDefault(),
+): String {
+    if (ts <= 0) return ""
+    val time = Instant.ofEpochMilli(ts).atZone(zone)
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    val days = today.toEpochDay() - time.toLocalDate().toEpochDay()
+    return when {
+        days == 0L -> time.format(clockFormat)
+        days == 1L -> "昨天"
+        days in 2L..6L -> time.format(weekdayFormat)
+        time.year == today.year -> time.format(monthDayFormat)
+        else -> time.format(fullDateFormat)
+    }
+}

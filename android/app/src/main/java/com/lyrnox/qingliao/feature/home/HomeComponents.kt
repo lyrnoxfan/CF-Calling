@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,6 +20,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +32,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,15 +65,16 @@ fun HomeSearchField(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val focus = LocalFocusManager.current
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = CircleShape,
         color = colors.surfaceContainerHigh,
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 6.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().height(48.dp).padding(start = 12.dp, end = 4.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             QIcon(QIconType.SEARCH, size = 18.dp, tint = colors.onSurfaceVariant)
@@ -71,7 +85,11 @@ fun HomeSearchField(
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
                 cursorBrush = SolidColor(colors.primary),
-                modifier = Modifier.weight(1f),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                modifier = Modifier.weight(1f)
+                    .heightIn(min = 48.dp)
+                    .semantics { contentDescription = placeholder },
                 decorationBox = { inner ->
                     Box(contentAlignment = Alignment.CenterStart) {
                         if (value.isEmpty()) {
@@ -102,10 +120,56 @@ fun HomeSearchField(
 }
 
 @Composable
+internal fun NewConversationButton(onSelect: (HomeDialog) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    fun choose(action: HomeDialog) {
+        expanded = false
+        onSelect(action)
+    }
+    Box(Modifier.padding(end = 14.dp)) {
+        FilledIconButton(
+            onClick = {
+                focus.clearFocus()
+                expanded = true
+            },
+            modifier = Modifier.size(48.dp),
+        ) {
+            QIcon(QIconType.PLUS, contentDescription = "发起聊天")
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text("新建房间") },
+                leadingIcon = { QIcon(QIconType.ROOM) },
+                onClick = { choose(HomeDialog.CreateRoom) },
+            )
+            DropdownMenuItem(
+                text = { Text("加入房间") },
+                leadingIcon = { QIcon(QIconType.LOCK) },
+                onClick = { choose(HomeDialog.JoinRoom) },
+            )
+            MenuDivider()
+            DropdownMenuItem(
+                text = { Text("添加好友") },
+                leadingIcon = { QIcon(QIconType.FRIEND) },
+                onClick = { choose(HomeDialog.AddFriend) },
+            )
+            DropdownMenuItem(
+                text = { Text("我的好友码") },
+                leadingIcon = { QIcon(QIconType.PROFILE) },
+                onClick = { choose(HomeDialog.MyFriendCode) },
+            )
+        }
+    }
+}
+
+@Composable
 fun HomeFilterRow(
     selected: HomeFilter,
     onSelect: (HomeFilter) -> Unit,
     modifier: Modifier = Modifier,
+    archivedCount: Int = 0,
+    unreadCount: Int = 0,
 ) {
     val colors = MaterialTheme.colorScheme
     Row(
@@ -118,15 +182,27 @@ fun HomeFilterRow(
     ) {
         HomeFilter.entries.forEach { filter ->
             val active = filter == selected
+            if (filter == HomeFilter.ARCHIVED && archivedCount == 0 && !active) return@forEach
+            val count = when (filter) {
+                HomeFilter.UNREAD -> unreadCount
+                HomeFilter.ARCHIVED -> archivedCount
+                else -> 0
+            }
             FilterChip(
                 selected = active,
                 onClick = { onSelect(filter) },
-                label = { Text(filter.label, fontSize = 13.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal) },
-                shape = RoundedCornerShape(12.dp),
+                label = {
+                    Text(
+                        text = if (count > 0) "${filter.label} $count" else filter.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                    )
+                },
+                shape = CircleShape,
                 colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = colors.primaryContainer,
-                    selectedLabelColor = colors.onPrimaryContainer,
-                    containerColor = colors.surfaceContainerLow,
+                    selectedContainerColor = colors.primary,
+                    selectedLabelColor = colors.onPrimary,
+                    containerColor = colors.surfaceContainer,
                     labelColor = colors.onSurfaceVariant,
                 ),
                 border = null,

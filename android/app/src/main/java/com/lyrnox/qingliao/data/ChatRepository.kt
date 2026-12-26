@@ -95,6 +95,8 @@ class ChatRepository(
     private val storageGate: StorageGate? = null,
     private val onSessionExpired: suspend () -> Unit = { api.clearAuth() },
     private val random: Random = Random.Default,
+    private val onUnread: (roomId: String, session: String) -> Unit = { _, _ -> },
+    private val clearReminder: (roomId: String?) -> Unit = {},
 ) {
     private val conversationDao = db.conversationDao()
     private val friendDao = db.friendDao()
@@ -106,6 +108,16 @@ class ChatRepository(
     private val openGenerationCounter = AtomicLong(0L)
     @Volatile private var activeOpenGeneration = 0L
     private val expiredFlag = AtomicBoolean(false)
+
+    @Volatile private var foreground = true
+
+    fun setForeground(visible: Boolean) {
+        foreground = visible
+    }
+
+    fun sendTyping(roomId: String) {
+        if (foreground && _activeRoomId.value == roomId) machine.sendTyping(roomId)
+    }
 
     private val _activeRoomId = MutableStateFlow<String?>(null)
     val activeRoomId: StateFlow<String?> = _activeRoomId.asStateFlow()
@@ -272,6 +284,8 @@ class ChatRepository(
         }
         _activeRoomId.value = roomId
         ensureConversationRow(roomId)
+        if (!stillCurrent(roomId, null, openGen)) return
+        if (foreground) markRead(roomId)
         if (!stillCurrent(roomId, null, openGen)) return
 
         if (!networkMonitor.isOnline.value) {
@@ -487,6 +501,33 @@ class ChatRepository(
     }
 
     // ---------------------------------------------------------------- Send / Outbox
+
+    /**
+     * An online forward is explicit and does not change the active room or consume either draft.
+     * Ordinary outbox workers are scoped to the open room, so a target-room job would be stalled
+     * until the user opened that room. Retry from the dialog with the same clientId instead.
+     */
+    suspend fun forwardText(fromRoom: String, id: String, target: String, clientId: String): Result<Unit> {
+        ready()
+        val sid = currentSessionId() ?: return Result.failure(IllegalStateException(ApiErrorMessages.SESSION_EXPIRED_MESSAGE))
+        val generation = activeOpenGeneration
+        fun current() = currentSessionId() == sid && stillCurrent(fromRoom, null, generation)
+        return try {
+            require(target != fromRoom && clientId.isNotBlank())
+            check(conversationDao.getById(target)?.archived == false)
+            val confirmed = withRoomAuth(target) {
+                val message = checkNotNull(messageDao.getById(fromRoom, id))
+                check(current() && !message.deleted && message.kind == "text" && message.text.isNotBlank())
+                api.sendMessage(target, message.text, clientId)
+            }
+            mergeMessages(target, listOf(confirmed), live = false) { current() }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
 
     suspend fun sendText(roomId: String, text: String): Result<Unit> {
         ready()
@@ -956,6 +997,7 @@ class ChatRepository(
         val filesToDelete = ArrayList<String>()
         val outboxToCancel = ArrayList<String>()
         var count = 0
+        var remind = false
         db.withTransaction {
             var conv = conversationDao.getById(roomId)
                 ?: defaultConversationEntity(roomId).also { conversationDao.upsert(it) }
@@ -963,8 +1005,12 @@ class ChatRepository(
             var marker = readMarkerDao.get(roomId) ?: ReadMarkerEntity(roomId, "", 0L, 0L)
             requireGuard(guard)
             val now = System.currentTimeMillis()
-            val entities = apiMessages.filter { it.id.isNotBlank() }.map { it.toEntity(roomId) }
-            if (entities.isNotEmpty()) messageDao.upsertAllPreservingDeleted(entities)
+            // 迟到的历史快照也不能让已删除的内容重新出现在会话预览中。
+            val deletedIds = messageDao.deletedIds(roomId).toHashSet()
+            val entities = apiMessages.filter { it.id.isNotBlank() }.distinctBy { it.id }.map {
+                (if (it.id in deletedIds) it.copy(deleted = true) else it).toEntity(roomId)
+            }
+            if (entities.isNotEmpty()) messageDao.upsertAll(entities)
             requireGuard(guard)
             for (effective in entities) {
                 requireGuard(guard)
@@ -985,14 +1031,13 @@ class ChatRepository(
                 val keyCmp = compareKey(effective.createdAt, effective.id, conv.lastMessageAt, conv.lastMessageId)
                 val isLatest = keyCmp >= 0 || conv.lastMessageId == effective.id
                 var unread = conv.unreadCount
-                if (effective.id != conv.lastMessageId && live) {
-                    when {
-                        roomId == LOBBY_ID -> unread = 0
-                        isMine -> Unit
-                        _activeRoomId.value == roomId -> unread = 0
-                        compareKey(effective.createdAt, effective.id, marker.lastReadAt, marker.lastReadMessageId) > 0 ->
-                            unread = (unread + 1).coerceAtMost(9999)
-                    }
+                val visible = foreground && _activeRoomId.value == roomId
+                if (live && !visible && !isMine && !effective.deleted && keyCmp > 0 &&
+                    roomId != LOBBY_ID &&
+                    compareKey(effective.createdAt, effective.id, marker.lastReadAt, marker.lastReadMessageId) > 0
+                ) {
+                    unread = (unread + 1).coerceAtMost(9999)
+                    if (!conv.muted && !conv.archived) remind = true
                 }
                 if (isLatest) {
                     conv = conv.copy(
@@ -1005,7 +1050,7 @@ class ChatRepository(
                 } else if (unread != conv.unreadCount) {
                     conv = conv.copy(unreadCount = unread, updatedAt = now)
                 }
-                if (_activeRoomId.value == roomId &&
+                if (visible &&
                     compareKey(effective.createdAt, effective.id, marker.lastReadAt, marker.lastReadMessageId) > 0
                 ) {
                     marker = ReadMarkerEntity(roomId, effective.id, effective.createdAt, now)
@@ -1021,6 +1066,7 @@ class ChatRepository(
                 readMarkerDao.upsert(marker)
             }
         }
+        if (remind && !foreground && sid != null && sid == currentSessionId()) onUnread(roomId, sid)
         for (key in outboxToCancel) outboxJobs.remove(key)?.cancel()
         for (path in filesToDelete) runCatching { File(path).delete() }
         return count
@@ -1061,7 +1107,8 @@ class ChatRepository(
             if (!stillCurrent(roomId, generation, openGen)) return
             if (before == null) firstNext = page.next
             try {
-                mergeMessages(roomId, page.messages, live = false) {
+                // 后台重连或断线补拉同样要计入未读；首次打开不能把旧历史算作新消息。
+                mergeMessages(roomId, page.messages, live = !foreground && knownKey != null) {
                     stillCurrent(roomId, generation, openGen)
                 }
             } catch (_: StaleOperationException) {
@@ -1179,6 +1226,7 @@ class ChatRepository(
                 }
             }
         }
+        clearReminder(roomId)
     }
 
     suspend fun markUnread(roomId: String) {
@@ -1202,6 +1250,7 @@ class ChatRepository(
         if (roomId == LOBBY_ID) return
         val conv = conversationDao.getById(roomId) ?: return
         conversationDao.upsert(conv.copy(muted = muted, updatedAt = System.currentTimeMillis()))
+        if (muted) clearReminder(roomId)
     }
 
     suspend fun setArchived(roomId: String, archived: Boolean) {
@@ -1209,6 +1258,7 @@ class ChatRepository(
         if (roomId == LOBBY_ID) return
         val conv = conversationDao.getById(roomId) ?: return
         conversationDao.upsert(conv.copy(archived = archived, updatedAt = System.currentTimeMillis()))
+        if (archived) clearReminder(roomId)
     }
 
     /** 仅删除会话展示与本地缓存；绝不删除 FriendEntity。 */
@@ -1225,6 +1275,7 @@ class ChatRepository(
             readMarkerDao.delete(roomId)
             outboxDao.deleteByRoom(roomId)
         }
+        clearReminder(roomId)
         deleteFiles(paths)
         nextCursor.remove(roomId)
         _presence.update { it - roomId }
@@ -1242,12 +1293,14 @@ class ChatRepository(
         ready()
         val now = System.currentTimeMillis()
         withContext(Dispatchers.IO) { conversationDao.markAllReadBlocking(now) }
+        clearReminder(null)
     }
 
     suspend fun clearLocalRooms() {
         ready()
         val rooms = withContext(Dispatchers.IO) { conversationDao.getByKindBlocking(ConversationKind.ROOM.value) }
         for (c in rooms) {
+            clearReminder(c.roomId)
             if (_activeRoomId.value == c.roomId) closeRoom(c.roomId)
             cancelOutboxJobsForRoom(c.roomId)
             val paths = collectOutboxPaths(c.roomId)
@@ -1580,6 +1633,7 @@ class ChatRepository(
             readMarkerDao.delete(roomId)
             outboxDao.deleteByRoom(roomId)
         }
+        clearReminder(roomId)
         deleteFiles(paths)
         nextCursor.remove(roomId)
         _presence.update { it - roomId }

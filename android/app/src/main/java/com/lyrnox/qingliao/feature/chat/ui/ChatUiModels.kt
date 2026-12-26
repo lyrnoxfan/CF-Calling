@@ -229,3 +229,6 @@ data class ChatUiCallbacks(
     val onSubmitPassword: (String) -> Unit = {},
     val onDismissPasswordDialog: () -> Unit = {},
 )
+
+/** 文字消息上限，与 DATA-CONTRACT / ARCHITECTURE §1.4 保持一致。 */
+const val CHAT_MAX_TEXT_LENGTH: Int = 4000

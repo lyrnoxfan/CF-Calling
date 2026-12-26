@@ -108,3 +108,108 @@ test('transient state failure after disconnect retries without a manual reload',
   sockets[1].send(JSON.stringify({type:'message',message:message('new','重连成功')}));
   await page.getByText('重连成功',{exact:true}).waitFor();
 });
+
+async function joinPrivate(page){
+  await page.click('#moreToggle');await page.click('#joinRoomMore');
+  await page.fill('#joinRoomCode','1234567890');await page.fill('#joinRoomPassword','password');
+  await page.click('#joinRoomForm button[type=submit]');await page.getByText('历史-1234567890').waitFor();
+}
+
+test('failed sends survive room switches, retries reuse the same id, and echoes clear pending rows',async t=>{
+  const sends=[];
+  const {page,sockets}=await fixture(t,async(path,route)=>{
+    if(!path.endsWith('/send'))return false;
+    sends.push([path,route.request().postDataJSON()]);
+    await route.fulfill({status:400,json:{error:'重试测试'}});return true;
+  });
+  await page.getByText('历史-lobby').waitFor();
+  await page.fill('#messageText','未送达');await page.click('#send');
+  await page.getByText('重试测试',{exact:false}).waitFor();
+  await joinPrivate(page);
+  assert.equal(await page.locator('.pending').count(),0);
+  await page.click('#menuToggle');await page.click('#lobby');
+  await page.getByRole('button',{name:'重试',exact:true}).click();
+  await page.getByText('重试测试',{exact:false}).waitFor();
+  assert.equal(sends.length,2);assert.deepEqual(sends[0],sends[1]);
+  sockets.at(-1).send(JSON.stringify({type:'message',message:{...message('sent','未送达'),mine:true,client_id:sends[0][1].clientId}}));
+  await page.locator('[data-id="sent"]').waitFor();
+  assert.equal(await page.locator('.pending').count(),0);
+});
+
+test('quotes round trip as text and forwarding requires a separate target and confirmation',async t=>{
+  const sends=[];
+  const {page}=await fixture(t,async(path,route)=>{
+    if(!path.endsWith('/send'))return false;
+    const data=route.request().postDataJSON();
+    sends.push([path,data.text]);
+    await route.fulfill({json:{message:{...message('answer',data.text),mine:true}}});return true;
+  });
+  await page.getByText('历史-lobby').waitFor();
+  await joinPrivate(page);
+  await page.locator('.bubble').click({button:'right'});await page.click('#replyMessage');
+  await page.fill('#messageText','收到');await page.click('#send');
+  await page.locator('.quote-card').waitFor();
+  assert.equal(sends[0][1],'> 同学：历史-1234567890\n\n收到');
+  await page.locator('[data-id="1234567890"] .bubble').click({button:'right'});
+  await page.click('#forwardMessage');
+  assert.equal(await page.locator('#forwardRoom').inputValue(),'lobby');
+  assert.equal(sends.length,1);
+  await page.click('#confirmForward');await page.locator('#forwardDialog').waitFor({state:'hidden'});
+  assert.deepEqual(sends[1],['/api/r/lobby/send','历史-1234567890']);
+});
+
+test('offline sends resume on recovery and transient errors retry with the original id',async t=>{
+  const ids=[];
+  const {page}=await fixture(t,async(path,route)=>{
+    if(!path.endsWith('/send'))return false;
+    ids.push(route.request().postDataJSON().clientId);
+    if(ids.length===1)await route.fulfill({status:503,json:{error:'稍后重试'}});
+    else await route.fulfill({json:{message:{...message('recovered','离线测试'),mine:true}}});
+    return true;
+  });
+  await page.getByText('历史-lobby').waitFor();
+  await page.context().setOffline(true);
+  await page.fill('#messageText','离线测试');await page.click('#send');
+  await page.locator('.pending').waitFor();assert.equal(ids.length,0);
+  await page.context().setOffline(false);
+  await page.locator('[data-id="recovered"]').waitFor();
+  assert.equal(ids.length,2);assert.equal(ids[0],ids[1]);
+});
+
+test('quick reply preserves the current draft, sends nothing automatically and drops a deleted quote',async t=>{
+  const {page,sockets,requests}=await fixture(t);
+  await page.getByText('历史-lobby').waitFor();
+  await page.fill('#messageText','已有草稿');
+  await page.locator('.bubble').click({button:'right'});
+  await page.getByRole('menuitem',{name:'用 👍 回复'}).click();
+  assert.equal(await page.inputValue('#messageText'),'已有草稿👍');
+  assert.equal(await page.isVisible('#replyDraft'),true);
+  sockets[0].send(JSON.stringify({type:'deleted',id:'lobby'}));
+  await page.getByText('消息已删除').waitFor();
+  assert.equal(await page.isVisible('#replyDraft'),false);
+  assert.equal(await page.inputValue('#messageText'),'已有草稿👍');
+  assert.ok(!requests.some(p=>p.endsWith('/send')));
+});
+
+test('background alerts are opt-in, private and only shown once for new incoming messages',async t=>{
+  const {page,sockets}=await fixture(t);
+  await page.getByText('历史-lobby').waitFor();
+  await page.evaluate(()=>{
+    window.alerts=[];
+    window.Notification=class{
+      static permission='granted';
+      static async requestPermission(){return this.permission}
+      constructor(title,options){window.alerts.push({title,...options})}
+      close(){}
+    };
+    Object.defineProperty(document,'hidden',{configurable:true,value:true});
+  });
+  const send=(id,mine=false)=>sockets[0].send(JSON.stringify({type:'message',message:{...message(id,'不能预览'),mine}}));
+  send('disabled');
+  await page.locator('[data-id="disabled"]').waitFor();
+  await page.click('#moreToggle');await page.click('#backgroundAlerts');
+  await page.getByText('关闭后台提醒').waitFor({state:'attached'});
+  send('outgoing',true);send('peer');send('peer');send('end',true);
+  await page.locator('[data-id="end"]').waitFor({state:'attached'});
+  assert.deepEqual(await page.evaluate(()=>window.alerts),[{title:'轻聊',body:'收到新消息',tag:'qingliao-chat'}]);
+});

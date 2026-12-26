@@ -10,6 +10,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -21,8 +22,13 @@ import com.lyrnox.qingliao.feature.auth.AuthEvent
 import com.lyrnox.qingliao.feature.auth.AuthScreen
 import com.lyrnox.qingliao.feature.auth.AuthUiState
 import com.lyrnox.qingliao.feature.chat.ui.ChatEmptyState
+import com.lyrnox.qingliao.feature.chat.ui.ChatInputBar
 import com.lyrnox.qingliao.feature.chat.ui.ChatPalette
 import com.lyrnox.qingliao.feature.chat.ui.chatPaletteFrom
+import com.lyrnox.qingliao.feature.home.ChatsPaneContent
+import com.lyrnox.qingliao.feature.home.HomeDialog
+import com.lyrnox.qingliao.feature.home.HomeEvent
+import com.lyrnox.qingliao.feature.home.HomeFilter
 import com.lyrnox.qingliao.feature.home.HomeShell
 import com.lyrnox.qingliao.feature.home.HomeUiState
 import org.junit.Assert.assertEquals
@@ -133,6 +139,27 @@ class ComposeUiTest {
     // ------------------------------------------------------------ 三 Tab
 
     @Test
+    fun chatList_quickJoinAndUnreadFilterRemainAvailableWithExistingConversations() {
+        var action: HomeDialog? = null
+        var event: HomeEvent? = null
+        composeRule.setContent {
+            QingliaoTheme(darkTheme = false) {
+                ChatsPaneContent(
+                    state = sampleState(),
+                    onEvent = { event = it },
+                    onOpenConversation = {},
+                    onQuickAction = { action = it },
+                )
+            }
+        }
+        composeRule.onNodeWithText("未读 1").performClick()
+        assertEquals(HomeEvent.FilterChanged(HomeFilter.UNREAD), event)
+        composeRule.onNodeWithContentDescription("发起聊天").performClick()
+        composeRule.onNodeWithText("加入房间").performClick()
+        assertEquals(HomeDialog.JoinRoom, action)
+    }
+
+    @Test
     fun homeShell_threeTabsSwitchAndShowConversations() {
         composeRule.setContent {
             var tab by remember { mutableStateOf(HomeTab.CHATS) }
@@ -200,6 +227,25 @@ class ComposeUiTest {
     }
 
     // ------------------------------------------------------------ 聊天空态 + 深色模式
+
+    @Test
+    fun quotedComposer_cancellingQuoteRetainsBody() {
+        val draft = mutableStateOf("> 小明：晚上见\n\n我带相机")
+        composeRule.setContent {
+            QingliaoTheme(darkTheme = false) {
+                ChatInputBar(
+                    draft = draft.value, sending = false, uploadProgress = null,
+                    recording = false, recordSeconds = 0,
+                    palette = chatPaletteFrom(androidx.compose.material3.MaterialTheme.colorScheme),
+                    onDraftChange = { draft.value = it }, onSend = {}, onAttachClick = {},
+                    onMicClick = {}, onStopRecording = {}, onCancelRecording = {},
+                )
+            }
+        }
+        composeRule.onNodeWithText("引用 · 小明").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("取消引用").performClick()
+        composeRule.runOnIdle { assertEquals("我带相机", draft.value) }
+    }
 
     @Test
     fun chatEmptyState_darkThemeRendersEmptyCopyAndDarkPalette() {

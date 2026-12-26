@@ -12,6 +12,7 @@ import com.lyrnox.qingliao.core.network.ApiSearchHit
 import com.lyrnox.qingliao.core.network.ApiSession
 import com.lyrnox.qingliao.core.network.ChatSocket
 import com.lyrnox.qingliao.core.network.ChatSocketListener
+import com.lyrnox.qingliao.core.network.ChatSocketEvent
 import com.lyrnox.qingliao.core.network.NetworkMonitor
 import com.lyrnox.qingliao.core.network.QingliaoApi
 import com.lyrnox.qingliao.core.network.UploadRequest
@@ -22,6 +23,8 @@ import com.lyrnox.qingliao.core.storage.AppPreferences
 import com.lyrnox.qingliao.core.storage.entity.ConversationEntity
 import com.lyrnox.qingliao.core.storage.entity.FriendEntity
 import com.lyrnox.qingliao.core.storage.entity.OutboxEntity
+import com.lyrnox.qingliao.core.storage.entity.MessageEntity
+import com.lyrnox.qingliao.feature.chat.RepositoryChatController
 import com.lyrnox.qingliao.data.model.AuthState
 import com.lyrnox.qingliao.data.model.SessionProfile
 import kotlinx.coroutines.CoroutineScope
@@ -92,7 +95,9 @@ class ChatRepositoryTest {
         override suspend fun cancelUpload(roomId: String, uploadId: String) { cancelUploadCalls.add(uploadId) }
         override suspend fun resolveDownloadUrl(roomId: String, messageId: String): String = error("unused")
         override suspend fun download(url: String, dest: File, range: LongRange?, onProgress: (Long) -> Unit): File = error("unused")
+        lateinit var emit: (ChatSocketEvent) -> Unit
         override fun openSocket(roomId: String, listener: ChatSocketListener): ChatSocket = object : ChatSocket {
+            init { emit = { event -> listener.onEvent(this, event) } }
             override fun sendPing(): Boolean = true
             override fun sendTyping(): Boolean = true
             override fun close(code: Int, reason: String) {}
@@ -167,6 +172,35 @@ class ChatRepositoryTest {
     }
 
     @Test
+    fun backgroundSocketDoesNotMarkAsReadOrNotifyTwice() = runBlocking {
+        val alerts = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val r = ChatRepository(
+            api, db, prefs, FakeNetwork(), scope, authState,
+            onUnread = { roomId, owner -> alerts.add("$roomId/$owner") },
+        )
+        seedFriend()
+        r.openRoom("f1")
+        r.setForeground(false)
+        fun emit(id: String, created: Long) = api.emit(
+            ChatSocketEvent.Message(ApiMessage(id, text = "hi", authorId = "other", created = created))
+        )
+        emit("m1", 50)
+        emit("m1", 50)
+        awaitUntil { alerts.isNotEmpty() }
+        r.setMuted("f1", true)
+        emit("m2", 51)
+        awaitUntil { db.conversationDao().getById("f1")?.lastMessageId == "m2" }
+        assertEquals(listOf("f1/sid-1"), alerts)
+        assertEquals(2, db.conversationDao().getById("f1")?.unreadCount)
+        assertNull(db.readMarkerDao().get("f1"))
+        r.setForeground(true)
+        r.markRead("f1")
+        assertEquals(0, db.conversationDao().getById("f1")?.unreadCount)
+        assertEquals("m2", db.readMarkerDao().get("f1")?.lastReadMessageId)
+        r.closeRoom("f1")
+    }
+
+    @Test
     fun deleteConversation_keepsFriendRecord_andRemoveFriendDeletesBoth() = runBlocking {
         val r = repo()
         seedFriend("f1")
@@ -204,6 +238,45 @@ class ChatRepositoryTest {
         assertTrue(c.archived)
         assertTrue(c.passwordCipher.startsWith("v1:"))
         assertFalse(c.passwordCipher.contains("secret-pw"))
+    }
+
+    @Test
+    fun forwardConfirmedText_keepsActiveRoomAndBothDrafts() = runBlocking {
+        val r = repo()
+        seedFriend("to")
+        r.openRoom("from")
+        db.messageDao().upsert(
+            MessageEntity("from", "m", "", "小明", "other", "text", "消息内容", 100L,
+                false, "", "", 0L, 0.0),
+        )
+        r.saveDraft("from", "原会话草稿")
+        r.saveDraft("to", "目标会话草稿")
+        assertTrue(r.forwardText("from", "m", "to", "forward-id").isSuccess)
+        assertEquals("消息内容", db.messageDao().getById("to", "srv-forward-id")?.text)
+        assertEquals("原会话草稿", db.draftDao().get("from")?.text)
+        assertEquals("目标会话草稿", db.draftDao().get("to")?.text)
+        assertEquals("from", r.activeRoomId.value)
+        db.messageDao().markDeleted("from", "m")
+        assertTrue(r.forwardText("from", "m", "to", "deleted").isFailure)
+        assertEquals(1, api.sendCalls)
+        r.closeRoom("from")
+    }
+
+    @Test
+    fun controller_delayedDraftWritesCannotUndoEditingOrClearing() = runBlocking {
+        val r = repo()
+        r.saveDraft("room", "第一版")
+        val controller = RepositoryChatController(r, scope, draftDebounceMs = 60_000)
+        controller.openRoom("room")
+        awaitUntil { controller.state.value.draft == "第一版" }
+        val generation = controller.currentGeneration()
+        controller.onDraftChanged("room", "第二版", generation)
+        r.saveDraft("room", "迟到的写入")
+        controller.flushDraft("room")
+        assertEquals("第二版", db.draftDao().get("room")?.text)
+        controller.onDraftChanged("room", "", generation)
+        controller.closeRoom("room")
+        assertNull(db.draftDao().get("room"))
     }
 
     @Test

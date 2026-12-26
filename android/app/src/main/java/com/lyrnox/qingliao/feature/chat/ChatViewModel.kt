@@ -68,6 +68,7 @@ class ChatViewModel(
     val events: SharedFlow<ChatUiEvent> = _events.asSharedFlow()
 
     private var searchJob: Job? = null
+    private val pendingDrafts = mutableSetOf<String>()
     private var searchRequestId: Long = 0L
     private var opened = false
     private var foreground = true
@@ -172,11 +173,14 @@ class ChatViewModel(
     private fun send() {
         val gen = controller.currentGeneration()
         val draft = controller.state.value.draft
+        // IME and send-button events can arrive before the local Outbox transaction completes.
+        if (!pendingDrafts.add(draft)) return
         viewModelScope.launch {
-            when (val result = controller.sendText(roomId, draft, gen)) {
-                is ChatSendResult.Rejected -> _events.tryEmit(ChatUiEvent.Toast(result.message))
-                ChatSendResult.Enqueued -> Unit
-                ChatSendResult.Stale -> Unit
+            try {
+                val result = controller.sendText(roomId, draft, gen)
+                if (result is ChatSendResult.Rejected) _events.tryEmit(ChatUiEvent.Toast(result.message))
+            } finally {
+                pendingDrafts.remove(draft)
             }
         }
     }

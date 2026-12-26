@@ -98,6 +98,7 @@ fun ChatPane(
     onBack: () -> Unit = {},
     modifier: Modifier = Modifier,
     jumpTarget: ChatJumpTarget? = null,
+    forwardDialog: (@Composable (ChatUiMessage, () -> Unit) -> Unit)? = null,
     mediaContent: (@Composable (ChatUiMessage) -> Unit)? = null,
 ) {
     val palette = rememberChatPalette()
@@ -109,6 +110,7 @@ fun ChatPane(
 
     var searchActive by rememberSaveable(state.roomId) { mutableStateOf(false) }
     var searchQuery by rememberSaveable(state.roomId) { mutableStateOf("") }
+    var forwardKey by remember(state.roomId) { mutableStateOf<String?>(null) }
     var selectedMessageKey by remember(state.roomId) { mutableStateOf<String?>(null) }
     var showMembers by remember { mutableStateOf(false) }
     var highlightKey by remember(state.roomId) { mutableStateOf<String?>(null) }
@@ -606,7 +608,20 @@ fun ChatPane(
                 onRetrySend = actions.onRetrySend,
                 onCancelOutbox = actions.onCancelOutbox,
                 onDeleteMessage = actions.onDeleteMessage,
+                onReply = { quote, emoji ->
+                    val next = quote.replaceIn(state.draft, emoji)
+                    if (next != null) actions.onDraftChange(next)
+                    else scope.launch { snackbarHostState.showSnackbar("草稿太长，请缩短后再引用") }
+                },
+                onForward = if (forwardDialog != null) {
+                    { forwardKey = selectedMessage.stableKey }
+                } else null,
             )
+        }
+        if (forwardDialog != null && forwardKey != null) {
+            val source = state.messages.firstOrNull { it.stableKey == forwardKey && it.canForward }
+            if (source != null) forwardDialog(source) { forwardKey = null }
+            else LaunchedEffect(forwardKey) { forwardKey = null }
         }
         if (showMembers) {
             ChatMembersSheet(
@@ -740,7 +755,7 @@ private fun previewChatState(): ChatUiState {
             ),
             ChatUiMessage(
                 id = "m4", roomId = "room-demo", nickname = "我", authorId = "me", mine = true,
-                kind = "text", text = "好，那我负责带相机，山顶见 📷",
+                kind = "text", text = "> 小满：收到！我带两瓶水和创可贴。\n\n好，那我负责带相机，山顶见 📷",
                 createdAt = now - 3 * 60_000L,
                 delivery = ChatDeliveryState.SYNCED,
             ),

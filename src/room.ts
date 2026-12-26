@@ -57,6 +57,7 @@ export class ChatRoom {
    await rate(this.env,'msg:'+s.id,40);await rate(this.env,'msgip:'+req.headers.get('x-chat-ip'),100);const b=await body(req),client=cid(b.clientId),value=text(b.text,LIMITS.text);need(!await this.env.DB.prepare("SELECT id FROM uploads WHERE room_id=? AND author=? AND client_id=? AND status='pending'").bind(rid,s.id,client).first(),409,'该消息标识已用于上传');
    const inserted=await this.env.DB.prepare("INSERT INTO messages(id,room_id,author,nickname,client_id,kind,text,created) VALUES(?,?,?,?,?,'text',?,?) ON CONFLICT(room_id,author,client_id) DO NOTHING RETURNING *").bind(id(),rid,s.id,s.nickname,client,value,now()).first<any>();
    const m=inserted??await this.env.DB.prepare('SELECT * FROM messages WHERE room_id=? AND author=? AND client_id=?').bind(rid,s.id,client).first<any>();
+   need(m?.kind==='text'&&(m.deleted||m.text===value),409,'该消息标识已用于其他内容');
    if(inserted)this.broadcast({type:'message',message:inserted});
    return json({message:publicMessage(m,s.id)})
  }

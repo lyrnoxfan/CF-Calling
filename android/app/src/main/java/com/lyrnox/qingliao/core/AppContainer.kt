@@ -1,6 +1,9 @@
 package com.lyrnox.qingliao.core
 
 import android.content.Context
+import com.lyrnox.qingliao.core.notification.MessageReminders
+import com.lyrnox.qingliao.data.model.AuthState
+import kotlinx.coroutines.launch
 import com.lyrnox.qingliao.core.network.AndroidNetworkMonitor
 import com.lyrnox.qingliao.core.network.ApiClient
 import com.lyrnox.qingliao.core.network.NetworkMonitor
@@ -36,6 +39,7 @@ class AppContainer(context: Context) {
     val credentialCipher: CredentialCipher = AndroidKeystoreCipher(appContext)
     val database: AppDatabase = AppDatabase.getInstance(appContext)
     val preferences: AppPreferences = AppPreferences(appContext, credentialCipher)
+    val reminders = MessageReminders(appContext, preferences)
     val networkMonitor: NetworkMonitor = AndroidNetworkMonitor(appContext)
     val api: QingliaoApi = ApiClient(
         context = appContext,
@@ -68,10 +72,19 @@ class AppContainer(context: Context) {
         authState = authRepository.authState,
         storageGate = storageGate,
         onSessionExpired = { authRepository.expireSession() },
+        onUnread = reminders::show,
+        clearReminder = reminders::clear,
     )
 
     init {
         preferences.migrateLegacyLocalAccountIfNeeded()
+        appScope.launch {
+            authRepository.authState.collect { state ->
+                if (state is AuthState.SignedOut ||
+                    (state is AuthState.SignedIn && !reminders.enabled(state.profile.id))
+                ) reminders.disable()
+            }
+        }
         UserAvatar.update(preferences.avatarPath())
         MediaViewerDependencies.fileLoaderProvider = { mediaRepository.fileLoader }
     }
