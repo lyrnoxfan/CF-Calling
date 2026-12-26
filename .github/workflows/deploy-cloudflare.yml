@@ -39,12 +39,23 @@ jobs:
       - run: pnpm test:web
       - name: Check production bundle
         run: pnpm exec wrangler deploy --config wrangler.test.jsonc --dry-run
-      - name: Apply and verify D1 migrations
+      - name: Check verified D1 baseline or apply pending migrations
         run: |
+          # The Worker deploy token has no D1 access. Only this exact migration
+          # tree has been applied and verified separately on blue-room-test-db.
+          if [[ -z "$CLOUDFLARE_API_TOKEN" ]]; then
+            node -e 'const config = JSON.parse(require("fs").readFileSync("wrangler.test.jsonc","utf8")); require("assert").strictEqual(config.d1_databases.find(db => db.binding === "DB")?.database_id, "9c8d9492-1b93-4fd6-accf-530ed511926d")'
+            test "$(git rev-parse HEAD:migrations)" = "4fc87dbf39563ef09ea9acc501a8c0eb5cd0e275" || {
+              echo "::error::D1 migrations changed. Set CLOUDFLARE_D1_API_TOKEN or verify the new migration tree on production."
+              exit 1
+            }
+            echo "Using verified blue-room-test-db schema through 0004_direct_contacts.sql"
+            exit 0
+          fi
           pnpm exec wrangler d1 migrations apply DB --remote --config wrangler.test.jsonc
           pnpm exec wrangler d1 execute DB --remote --config wrangler.test.jsonc --command "SELECT rooms.is_direct, contact_cards.id, direct_links.room_id FROM rooms, contact_cards, direct_links LIMIT 0"
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Deploy Worker
         run: pnpm exec wrangler deploy --config wrangler.test.jsonc --message "main@${{ github.sha }}"

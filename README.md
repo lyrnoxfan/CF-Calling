@@ -260,7 +260,11 @@ pnpm exec wrangler d1 migrations apply chat --remote
 
 ### 后端
 
-Alpha 02 依赖迁移 `0004_direct_contacts.sql`。本仓库的 `Deploy Cloudflare Worker` 工作流从 `main` 发布到 `blue-room-test`，使用 `wrangler.test.jsonc`。测试和试打包通过后，工作流会先应用待执行的 D1 迁移，检查私聊表结构，再发布 Worker。部署令牌需要目标 D1 的编辑权限。手动部署时也要先迁移数据库。
+Alpha 02 依赖迁移 `0004_direct_contacts.sql`。本仓库的 `Deploy Cloudflare Worker` 工作流从 `main` 发布到 `blue-room-test`，使用 `wrangler.test.jsonc`。
+
+- 生产库 `blue-room-test-db` 已执行并核验前四项迁移。未设置独立的 D1 令牌时，工作流只允许发布与已核验版本完全一致的 `migrations/` 目录。此检查不访问线上数据库。
+- 如需自动执行新迁移，在 GitHub Actions 配置具有目标 D1 编辑权限的 `CLOUDFLARE_D1_API_TOKEN`。测试和试打包通过后，工作流会先迁移 D1 并检查私聊表结构，再使用 `CLOUDFLARE_API_TOKEN` 发布 Worker。
+- 如选择手动迁移，先在目标库执行并核实所有待执行迁移，再用 `git rev-parse HEAD:migrations` 取得已提交迁移目录的哈希并更新工作流中的校验值。更换数据库时必须重新核验。
 
 1. 创建 D1 数据库与私有 R2 存储桶，将真实的 `database_id` 写入 `wrangler.jsonc` 或自定义部署配置。
 2. 配置 Worker secrets：
