@@ -477,3 +477,80 @@ test('direct calls target the online peer and never fall back to group dialing',
   await page.click('#videoCall');await page.getByText('暂不可用',{exact:true}).waitFor();
   assert.deepEqual(started,[{kind:'video',target:'peer1'}])
 });
+
+function mediaCall(kind){
+  return {id:'call-1',kind,owner:'me',created:Date.now(),members:[],target:null}
+}
+test('hangup during camera permission releases late tracks and never joins',async t=>{
+  const {page,requests}=await fixture(t,async(path,route)=>{
+    if(!path.endsWith('/call-start'))return false;
+    await route.fulfill({json:{call:mediaCall('video')}});return true
+  });
+  await page.evaluate(()=>{
+    navigator.mediaDevices.getUserMedia=()=>new Promise(resolve=>{
+      window.grant=()=>{
+        const stream=document.createElement('canvas').captureStream(1);
+        window.track=stream.getVideoTracks()[0];
+        resolve(stream)
+      }
+    })
+  });
+  await page.click('#videoCall');await page.click('#groupDial');
+  await page.waitForFunction(()=>!!window.grant);
+  await page.click('#hangup');
+  await page.evaluate(()=>window.grant());
+  await page.waitForFunction(()=>window.track.readyState==='ended');
+  assert.equal(await page.isVisible('#callPanel'),false);
+  assert.equal(requests.filter(p=>p.endsWith('/call-cancel')).length,1);
+  assert.equal(requests.some(p=>p.endsWith('/call-join')),false)
+});
+
+for(const kind of ['audio','video'])test(kind+' hangup stops devices before the server responds and ignores a late publish',async t=>{
+  const release=Promise.withResolvers();
+  const call=mediaCall(kind);
+  const {page,requests}=await fixture(t,async(path,route)=>{
+    if(path.endsWith('/call-start'))await route.fulfill({json:{call}});
+    else if(path.endsWith('/call-join'))await route.fulfill({json:{call:{...call,joined:true,cap:'session'},iceServers:[]}});
+    else if(path.endsWith('/call-publish')){
+      await release.promise;await route.fulfill({json:{}})
+    }else if(path.endsWith('/call-leave')){
+      await release.promise;await route.fulfill({json:{}})
+    }else return false;
+    return true
+  });
+  await page.evaluate(()=>{
+    navigator.mediaDevices.getUserMedia=async options=>{
+      window.context=new AudioContext();
+      const stream=window.context.createMediaStreamDestination().stream;
+      if(options.video)stream.addTrack(document.createElement('canvas').captureStream(10).getVideoTracks()[0]);
+      window.tracks=stream.getTracks();return stream
+    }
+  });
+  try{
+    const pending=page.waitForRequest(r=>r.url().endsWith('/call-publish'),{timeout:14000});
+    await page.click('#'+kind+'Call');await page.click('#groupDial');
+    const payload=(await pending).postDataJSON();
+    assert.deepEqual(payload.tracks.map(t=>t.kind).sort(),kind==='audio'?['audio']:['audio','video']);
+    assert.equal(await page.isVisible('#camera'),kind==='video');
+    await page.click('#mute');
+    assert.equal(await page.getAttribute('#mute','aria-pressed'),'false');
+    assert.equal(await page.evaluate(()=>window.tracks.find(t=>t.kind==='audio').enabled),false);
+    if(kind==='video')await page.click('#camera');
+    await page.click('#hangup');
+    await page.waitForFunction(()=>window.tracks.every(t=>t.readyState==='ended'));
+    assert.equal(await page.isVisible('#callPanel'),false);
+  }finally{release.resolve()}
+  await page.waitForFunction(()=>document.querySelector('#videos').childElementCount===0);
+  assert.equal(requests.filter(p=>p.endsWith('/call-leave')).length,1);
+  assert.equal(requests.some(p=>p.endsWith('/call-ready')),false);
+});
+
+test('closing the file dialog clears the selection before another invitation',async t=>{
+  const {page}=await fixture(t);
+  await page.click('#moreToggle');await page.click('#liveFileMenu');
+  await page.setInputFiles('#liveFile',{name:'private.txt',mimeType:'text/plain',buffer:Buffer.from('private')});
+  await page.keyboard.press('Escape');
+  await page.click('#moreToggle');await page.click('#liveFileMenu');
+  assert.equal(await page.locator('#liveFile').evaluate(el=>el.files.length),0);
+  assert.ok(await page.locator('#liveDialog').evaluate(el=>el.scrollWidth<=el.clientWidth))
+});

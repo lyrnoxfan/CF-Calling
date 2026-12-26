@@ -72,7 +72,11 @@ test('a dismissed old picker must not cancel a new transfer', {timeout:55000}, a
  try{
   await offerBytes('old.bin',Buffer.from('old'));await pb.locator('#liveSave').click();
   await pb.waitForFunction(()=>typeof window.rejectOldPicker==='function');
-  await close(pa);await dialogStatus(pb,'已拒绝或结束');await close(pb);
+  await close(pa);
+  // The data channel may close before the WebSocket end signal arrives.
+  await pb.waitForFunction(()=>document.querySelector('#liveSetup').hidden===false);
+  assert.match(await pb.textContent('#liveStatus'),/已拒绝或结束|传输连接已结束/);
+  await close(pb);
   await offerBytes('new.bin',Buffer.from('new'));
   await pb.evaluate(async()=>{window.rejectOldPicker(new DOMException('用户取消','AbortError'));await new Promise(r=>setTimeout(r,0))});
   assert.equal(await pb.locator('#liveSave').isVisible(),true);
@@ -112,6 +116,9 @@ for(const mode of ['direct','relay'])test(`${mode}: interrupted write preserves 
  const input=randomBytes(1024*1024+29);
  try{
   await offerBytes(name,input,mode);await pb.locator('#liveSave').click();await pb.waitForFunction(()=>window.liveWriteStarted===true);
+  assert.equal(await pb.isVisible('#liveTransfer'),true);
+  assert.equal(await pb.textContent('#liveName'),name);
+  assert.equal(await pb.textContent('#livePercent'),'0%');
   await pb.evaluate(()=>window.livePCs.at(-1).close());
   await pb.waitForFunction(()=>window.liveWriteAborted===true);await dialogStatus(pb,'传输连接已结束');await pb.evaluate(()=>window.releaseLiveWrite?.());
   const read=()=>pb.evaluate(async name=>{const f=await (await (await navigator.storage.getDirectory()).getFileHandle(name)).getFile();return f.text()},name);
@@ -176,4 +183,82 @@ test('desktop shortcut shares a simulated screen over WebRTC and stops the sourc
   assert.equal(await pa.evaluate(()=>window.sharedTrack.readyState),'ended');
   assert.equal(await pb.isVisible('#liveVideo'),false);
  }finally{await pa.evaluate(()=>window.restorePicker())}
+});
+
+test('empty direct files complete only after the receiver saves them',{timeout:40000},async()=>{
+ await offerBytes('empty.bin',Buffer.alloc(0));
+ assert.equal(await pa.isVisible('#liveTransfer'),false);
+ await pb.click('#liveSave');await dialogStatus(pa,'对方已保存');
+ assert.equal(await pb.evaluate(async()=>{
+  const file=await (await (await navigator.storage.getDirectory()).getFileHandle('empty.bin')).getFile();
+  return file.size
+ }),0);
+ assert.equal(await pa.locator('#liveFile').evaluate(input=>input.files.length),0);
+});
+
+// The second peer replaces the hosted SFU only. Chromium negotiates both real
+// connections, encodes the virtual devices and decodes their returned tracks.
+for(const kind of ['audio','video'])test(kind+' call transmits and receives RTP before hangup',{timeout:55000},async t=>{
+ const media=await chromium.launch({headless:!desktop,args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--allow-loopback-in-peer-connection','--autoplay-policy=no-user-gesture-required']});
+ t.after(()=>media.close());
+ const page=await media.newPage();
+ await page.route('**/app.js',route=>route.fulfill({contentType:'text/javascript',body:''}));
+ await page.goto(base);
+ const result=await page.evaluate(async kind=>{
+  const {CallUI}=await import('/call.js');
+  const rx=new RTCPeerConnection(),tx=new RTCPeerConnection(),incoming=[],notices=[];
+  const peer={id:'peer',nickname:'回环',tracks:[]};
+  const call={id:'local',owner:'self',kind,created:Date.now(),members:[peer],joined:true,cap:'test'};
+  const gather=async pc=>{
+   if(pc.iceGatheringState!=='complete')await new Promise(resolve=>{
+    pc.onicegatheringstatechange=()=>{if(pc.iceGatheringState==='complete')resolve()}
+   });
+   return pc.localDescription.toJSON()
+  };
+  rx.ontrack=e=>incoming.push(e.track);
+  const post=async (op,data)=>{
+   if(op==='call-join')return {call,iceServers:[]};
+   if(op==='call-publish'){
+    await rx.setRemoteDescription(data.sessionDescription);
+    await rx.setLocalDescription(await rx.createAnswer());
+    return {sessionDescription:await gather(rx)}
+   }
+   if(op==='call-ready'){
+    peer.tracks=incoming.map(track=>({kind:track.kind,trackName:'peer-'+track.kind}));
+    return {}
+   }
+   if(op==='call-subscribe'){
+    const trans=incoming.map(track=>tx.addTransceiver(track,{direction:'sendonly'}));
+    await tx.setLocalDescription(await tx.createOffer());
+    return {sessionDescription:await gather(tx),requiresImmediateRenegotiation:true,
+     tracks:trans.map((tr,i)=>({mid:tr.mid,trackName:peer.tracks[i].trackName}))}
+   }
+   if(op==='call-answer'){await tx.setRemoteDescription(data.sessionDescription);return {}}
+   if(op==='call-heartbeat')return {call};
+   throw Error(op)
+  };
+  const ui=new CallUI({self:()=>({id:'self',nickname:'本机'}),room:()=> 'lobby',post,notice:v=>notices.push(v)});
+  clearInterval(ui.poll);ui.postState=async()=>({call});ui.call=call;
+  ui.release=()=>{};
+  try{
+   await ui.join();
+   if(!ui.sub)throw Error('subscribe failed '+notices.join(','));
+   const tracks=ui.local.getTracks();
+   const received=async pc=>[...await pc.getStats()].map(([,v])=>v)
+    .filter(v=>v.type==='inbound-rtp'&&v.packetsReceived>0&&(v.kind!=='video'||v.framesDecoded>0))
+    .map(v=>v.kind).sort();
+   let published=[],subscribed=[];
+   for(let i=0;i<70;i++){
+    published=await received(rx);subscribed=await received(ui.sub);
+    if(subscribed.length===tracks.length&&published.length===tracks.length)break;
+    await new Promise(r=>setTimeout(r,150))
+   }
+   ui.leave();
+   return {published,subscribed,stopped:tracks.every(t=>t.readyState==='ended'),notices}
+  }finally{ui.cleanup();rx.close();tx.close()}
+ },kind);
+ const expected=kind==='audio'?['audio']:['audio','video'];
+ assert.deepEqual(result.published,expected,JSON.stringify(result));
+ assert.deepEqual(result.subscribed,expected,JSON.stringify(result));
+ assert.ok(result.stopped)
 });

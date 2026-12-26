@@ -85,16 +85,16 @@
       <div id="callTarget" hidden><span></span><button id="clearTarget" type="button">取消选择</button></div>
       <div id="notice" role="status" aria-live="polite"></div>
       <section id="callPanel" class="call-panel" aria-label="通话面板" hidden>
-        <div class="call-panel-heading"><div class="call-live-dot" aria-hidden="true"></div><div id="callInfo"></div></div>
+        <div class="call-panel-heading"><div class="call-live-dot" aria-hidden="true"></div><div><strong id="callInfo"></strong><div id="callState" role="status"></div></div><span id="callTime"></span></div>
         <div id="videos" aria-live="polite"></div>
         <div class="controls">
-          <button id="acceptCall" type="button" class="call-control accept"><span aria-hidden="true">☎</span><span>接听 / 加入</span></button>
-          <button id="declineCall" type="button" class="call-control secondary"><span aria-hidden="true">×</span><span>拒绝</span></button>
-          <button id="mute" type="button" class="call-control secondary" hidden><span aria-hidden="true">♬</span><span>麦克风开</span></button>
-          <button id="camera" type="button" class="call-control secondary" hidden><span aria-hidden="true">▣</span><span>摄像头开</span></button>
-          <button id="flip" type="button" class="call-control secondary" hidden><span aria-hidden="true">⟳</span><span>切换镜头</span></button>
-          <button id="callFullscreen" type="button" class="call-control secondary" aria-pressed="false" hidden><span aria-hidden="true">⛶</span><span>全屏</span></button>
-          <button id="hangup" type="button" class="call-control danger" hidden><span aria-hidden="true">☎</span><span>挂断</span></button>
+          <button id="acceptCall" type="button" class="call-control accept"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="m7 3 3 5-2 2q2 4 6 6l2-2 5 3-1 4C11 22 2 13 3 4Z"/></svg><span>接听 / 加入</span></button>
+          <button id="declineCall" type="button" class="call-control secondary"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="m6 6 12 12M6 18 18 6"/></svg><span>拒绝</span></button>
+          <button id="mute" type="button" class="call-control secondary" hidden><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/></svg><span>麦克风开</span></button>
+          <button id="camera" type="button" class="call-control secondary" hidden><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 6-4v12l-6-4"/></svg><span>摄像头开</span></button>
+          <button id="flip" type="button" class="call-control secondary" hidden><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10a9 9 0 0 1 16-4l2 3m0-6v6h-6M21 14a9 9 0 0 1-16 4l-2-3m0 6v-6h6"/></svg><span>切换镜头</span></button>
+          <button id="callFullscreen" type="button" class="call-control secondary" aria-pressed="false" hidden><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg><span>全屏</span></button>
+          <button id="hangup" type="button" class="call-control danger" hidden><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M2 14c2-7 18-7 20 0l-2 3-5-2v-3H9v3l-5 2Z"/></svg><span>挂断</span></button>
         </div>
       </section>
       <section id="messages" aria-label="聊天消息" tabindex="0">
@@ -161,14 +161,23 @@
     <p id="searchEmpty" class="search-empty" hidden>没有找到匹配的消息</p>
   </dialog>
   <dialog id="liveDialog" class="modal-dialog live-dialog" aria-labelledby="liveTitle">
-    <h2 id="liveTitle">实时协作</h2>
+    <div class="live-heading">
+      <span class="live-symbol"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="14" rx="3"/><path d="M8 21h8m-4-3v3m0-7V8m-3 3 3-3 3 3"/></svg></span>
+      <div><h2 id="liveTitle">实时协作</h2><p id="liveHint"></p></div>
+    </div>
     <div id="liveSetup">
       <label>连接对象<select id="livePeer"></select></label>
       <label>连接方式<select id="liveMode"><option value="direct">P2P 直连（可走同一 Wi-Fi）</option><option id="liveRelayOption" value="relay" disabled>服务器中继（仅已启用的私人房间）</option></select></label>
-      <label id="liveFileLabel">选择任意类型文件<input id="liveFile" type="file"></label>
+      <label id="liveFileLabel">选择文件<input id="liveFile" type="file"></label>
       <button id="liveStart" class="primary-action" type="button">发出邀请</button>
     </div>
-    <p id="liveStatus" role="status"></p>
+    <div class="live-feedback">
+      <p id="liveStatus" role="status"></p>
+      <div id="liveTransfer" hidden>
+        <div><span id="liveName"></span><strong id="livePercent"></strong></div>
+        <progress id="liveProgress" max="100" value="0" aria-label="已确认传输进度"></progress>
+      </div>
+    </div>
     <video id="liveVideo" autoplay playsinline controls hidden></video>
     <div class="dialog-actions">
       <button id="liveAccept" class="primary-action" type="button" hidden>接受邀请</button>

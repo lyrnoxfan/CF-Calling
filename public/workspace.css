@@ -195,3 +195,48 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
 .contact-arrow{font-size:24px;color:var(--muted);padding-right:6px}
 .contacts-empty{margin:32px 10px;text-align:center;font-size:14px}
 #directBadge{font-size:12px;color:var(--green);white-space:nowrap}
+
+/* Calls and live collaboration */
+.call-panel{border:1px solid var(--line);border-radius:20px;background:var(--surface);margin:8px 12px 0;box-shadow:0 4px 16px #143b3b08}
+.call-panel.is-fullscreen,.call-panel:fullscreen{margin:0}
+.call-panel-heading{gap:12px;color:var(--ink);padding:2px 4px}
+.call-live-dot{width:9px;height:9px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 5px var(--soft)}
+#callInfo{font-size:15px;line-height:1.5}
+#callState{color:var(--muted);font-size:12px;margin-top:2px}
+#callTime{margin-left:auto;padding:5px 10px;border-radius:10px;background:var(--soft);color:var(--green);font-variant-numeric:tabular-nums;font-weight:650}
+.call-panel .controls{background:transparent;box-shadow:none;gap:6px;border-top:1px solid var(--line)}
+.call-panel .call-control{border-radius:13px;justify-content:center;min-height:42px;font-size:13px;font-weight:600}
+.call-control.secondary{background:var(--other);color:var(--ink)}
+.call-control[aria-pressed=true]:is(#mute,#camera),.call-control.accept{background:var(--accent);color:var(--accent-ink)}
+.call-control[aria-pressed=false]:is(#mute,#camera){color:var(--danger)}
+.call-control.danger{background:#bc364b;color:white}
+.call-control[hidden],.call-panel[hidden]{display:none}
+.live-dialog{width:min(450px,calc(100vw - 24px));padding:24px}
+.live-heading{display:flex;align-items:center;gap:13px;margin-bottom:20px}
+.live-symbol{display:grid;place-items:center;background:var(--soft);color:var(--green);width:48px;height:48px;border-radius:16px;flex-shrink:0}
+.live-symbol svg{width:25px;height:25px}
+#liveTitle{margin:0;font-size:20px;line-height:1.35}
+#liveHint{margin:4px 0 0;color:var(--muted);font-size:13px}
+#liveSetup label{font-size:13px;font-weight:550;min-width:0}
+#liveSetup :is(input,select){margin-top:6px;border:1px solid var(--line);background:var(--other);border-radius:12px;max-width:100%;width:100%;min-height:46px;color:var(--ink);padding:9px 12px;font-size:14px}
+#liveFile::file-selector-button{background:var(--surface);border:0;color:var(--green);font-weight:600;margin-right:10px;padding:6px 10px;border-radius:8px;cursor:pointer}
+.live-feedback{margin:14px 0;background:var(--soft);color:var(--green);padding:13px 15px;border-radius:14px;line-height:1.6}
+#liveStatus{font-size:13px;margin:0;color:inherit}
+#liveTransfer>div{display:flex;justify-content:space-between;gap:12px;font-size:13px;margin:8px 0 4px}
+#liveName{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#livePercent{font-variant-numeric:tabular-nums}
+#liveProgress{display:block;width:100%;height:8px;border:none;border-radius:10px;overflow:hidden;accent-color:var(--accent)}
+#liveProgress::-webkit-progress-bar{background:var(--surface)}
+#liveProgress::-webkit-progress-value{background:var(--accent);border-radius:10px}
+.live-dialog .dialog-actions{margin-top:12px}
+.live-dialog .dialog-actions button{min-height:44px}
+@media(max-width:600px){
+ .call-panel{margin:5px 5px 0;padding:10px}
+ .call-panel .call-control{flex:1 1 auto;font-size:12px;padding:7px 9px}
+ .call-panel .call-control.danger{flex-basis:auto}
+ .live-dialog{padding:18px}
+}
+@media(max-height:480px){
+ .call-panel:not(.is-fullscreen){overflow-y:auto;max-height:60dvh}
+ .call-panel .controls{position:sticky;bottom:0;background:var(--surface)}
+}
