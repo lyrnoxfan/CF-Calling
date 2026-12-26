@@ -121,3 +121,33 @@ test('same-name members retain separate one-to-one call identity',async()=>withP
  const second=await operation(f,'join',f.bob,{callId:start.call.id});
  assert.deepEqual(second.call.members.map(m=>[m.id,m.nickname]),[[f.alice.id,'同名'],[f.bob.id,'同名']]);
 }));
+
+test('direct call alarm preserves account and anonymous grants and removes revoked access',async()=>{
+ const f=fixture();
+ await joinedPair(f,'audio');
+ const grants=new Set(['u:account-a','s:bob']);
+ const principals=[];
+ const prepare=f.env.DB.prepare;
+ f.env.DB.prepare=sql=>{
+   if(!sql.startsWith('SELECT'))return prepare(sql);
+   return {bind(id){return {async first(){
+     if(sql.includes('FROM anonymous_sessions')){
+       const session={...f[id]};
+       if(id==='alice'&&sql.includes('user_id'))session.user_id='account-a';
+       return session
+     }
+     if(sql.includes('FROM rooms'))return {direct:1,kind:'private'};
+     if(sql.includes('FROM direct_links')){
+       principals.push(id);
+       return grants.has(id)?{nickname:'对方'}:null
+     }
+     throw Error(sql)
+   }}}}
+ };
+ await f.service.alarm();
+ assert.deepEqual(principals,['u:account-a','s:bob']);
+ assert.deepEqual(Object.keys(f.store.get('call').members),['alice','bob']);
+ grants.delete('u:account-a');
+ await f.service.alarm();
+ assert.equal(f.store.get('call').members.alice,undefined);
+});

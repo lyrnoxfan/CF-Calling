@@ -1,0 +1,43 @@
+name: WebRTC media checks
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'fix/media-*']
+    paths:
+      - 'public/**'
+      - 'src/**'
+      - 'tests/live*.mjs'
+      - 'tests/sfu-contract.test.mjs'
+      - '.github/workflows/media-checks.yml'
+
+permissions:
+  contents: read
+concurrency:
+  group: media-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  chromium:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node --test tests/sfu-contract.test.mjs
+      - run: node --max-old-space-size=96 --test tests/live-stream-boundary.test.mjs
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Install local TURN and virtual display
+        run: |
+          sudo apt-get install -y --no-install-recommends coturn xvfb xauth
+          sudo systemctl stop coturn
+      - name: Check direct and relayed transfers and browser screen capture
+        run: xvfb-run -a pnpm test:live
+        env:
+          TEST_LIVE_DESKTOP: '1'
+          TEST_LIVE_RELAY: '1'
