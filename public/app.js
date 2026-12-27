@@ -201,7 +201,7 @@ function orderedMessages(){return [...messages.values()].sort((a,b)=>a.created-b
 function sameGroup(a,b){return !!a&&!!b&&!!a.authorId&&a.authorId===b.authorId&&a.mine===b.mine&&a.nickname===b.nickname&&localDay(a.created)===localDay(b.created)&&Math.abs(a.created-b.created)<300000}
 function applyMessageClass(node,m,prev,next){node.className='message'+(m.mine?' mine':'');if(sameGroup(prev,m))node.classList.add('grouped');if(!sameGroup(m,next))node.classList.add('group-end')}
 function refreshGroupAt(index){for(let i=Math.max(0,index-1);i<=Math.min(renderedOrder.length-1,index+1);i++){const m=messages.get(renderedOrder[i]),node=renderedMessages.get(m.id)?.node;if(node)applyMessageClass(node,m,messages.get(renderedOrder[i-1]),messages.get(renderedOrder[i+1]))}}
-function renderMessages(){const list=$('messageList'),items=orderedMessages(),desired=[],live=new Set(),days=new Set();let prev=null;for(const [itemIndex,m] of items.entries()){const day=localDay(m.created);if(!days.has(day)){let divider=renderedDividers.get(day);if(!divider){divider=newEl('div','date-divider',dayLabel(m.created));divider.dataset.day=day;renderedDividers.set(day,divider)}desired.push(divider);days.add(day)}let cached=renderedMessages.get(m.id),key=messageKey(m),node=cached?.key===key?cached.node:renderMessage(m);if(cached&&node!==cached.node&&cached.node.isConnected)cached.node.replaceWith(node);applyMessageClass(node,m,prev,items[itemIndex+1]);renderedMessages.set(m.id,{key,node});desired.push(node);live.add(m.id);prev=m}for(let i=0;i<desired.length;i++){const current=list.children[i];if(current!==desired[i])list.insertBefore(desired[i],current||null)}while(list.children.length>desired.length)list.lastElementChild.remove();for(const id of renderedMessages.keys())if(!live.has(id))renderedMessages.delete(id);for(const day of renderedDividers.keys())if(!days.has(day))renderedDividers.delete(day);renderedOrder=items.map(m=>m.id);$('empty').hidden=items.length>0}
+function renderMessages(){const list=$('messageList'),items=orderedMessages(),desired=[],live=new Set(),days=new Set();let prev=null;for(const [itemIndex,m] of items.entries()){const day=localDay(m.created);if(!days.has(day)){let divider=renderedDividers.get(day);if(!divider){divider=newEl('div','date-divider',dayLabel(m.created));divider.dataset.day=day;renderedDividers.set(day,divider)}desired.push(divider);days.add(day)}let cached=renderedMessages.get(m.id),key=messageKey(m),node=cached?.key===key?cached.node:renderMessage(m);if(cached&&node!==cached.node&&cached.node.isConnected)cached.node.replaceWith(node);applyMessageClass(node,m,prev,items[itemIndex+1]);renderedMessages.set(m.id,{key,node});desired.push(node);live.add(m.id);prev=m}for(let i=0;i<desired.length;i++){const current=list.children[i];if(current!==desired[i])list.insertBefore(desired[i],current||null)}while(list.children.length>desired.length)list.lastElementChild.remove();for(const id of renderedMessages.keys())if(!live.has(id))renderedMessages.delete(id);for(const day of renderedDividers.keys())if(!days.has(day))renderedDividers.delete(day);renderedOrder=items.map(m=>m.id);$('empty').hidden=!loaded||items.length>0}
 function announceMessage(m){if(!m||m.deleted||announcedMessages.has(m.id))return;announcedMessages.add(m.id);if(announcedMessages.size>500)announcedMessages.delete(announcedMessages.values().next().value);const kind={image:'图片',video:'视频',audio:'语音',file:'文件'}[m.kind];$('messageAnnouncements').textContent=m.kind==='text'?`新消息，${messageLabel(m)}：${m.text}`:`${messageLabel(m)}发送了${kind||'消息'}`}
 // Only a complete history snapshot may advance the pagination cursor. A live
 // deletion is final, even if an earlier GET or send acknowledgement arrives late.
@@ -313,25 +313,49 @@ async function loadPage(cursor,task){
   try{return await api(endpoint('history')+(cursor?'?before='+encodeURIComponent(cursor):''),{signal:task.signal})}
   finally{clearTimeout(timeout)}
 }
+// The welcome illustration is only accurate after a successful snapshot.
+function historyStatus(phase){
+  const status=$('historyStatus');
+  status.hidden=!phase;
+  status.dataset.phase=phase||'';
+  $('historyLabel').textContent=({
+    loading:'正在同步消息…',offline:'联网后将同步消息',error:'消息同步失败'
+  })[phase]||'';
+  $('retryHistory').hidden=phase!=='error';
+  $('empty').hidden=!loaded||messages.size>0
+}
+function olderStatus(phase){
+  const button=$('older');
+  button.dataset.phase=phase;
+  button.disabled=phase==='loading';
+  button.textContent=phase==='error'?'加载失败，点击重试':phase==='loading'?'正在加载…':'加载更早消息'
+}
 function history(){
   if(olderRequest)return olderRequest.promise;
   if(!next)return Promise.resolve(false);
   const task=olderRequest=new AbortController();
-  $('older').disabled=true;
+  olderStatus('loading');
   task.promise=loadPage(next,task).then(page=>{
     if(task!==olderRequest)return false;
     const scroller=$('messages'),offset=scroller.scrollHeight-scroller.scrollTop;
     for(const m of page.messages)mergeMessage(m);
-    next=page.next;renderMessages();$('older').hidden=!next;
+    next=page.next;olderStatus('idle');renderMessages();$('older').hidden=!next;
     scroller.scrollTop=scroller.scrollHeight-offset;
     return true
-  }).catch(e=>{if(task===olderRequest)handleAuth(e);return false}).finally(()=>{
-    if(task===olderRequest){olderRequest=null;$('older').disabled=false;if(!syncRequest)pendingDeletes.clear()}
+  }).catch(e=>{
+    if(task===olderRequest){
+      if([401,403,404].includes(e.status)){olderStatus('idle');handleAuth(e)}
+      else olderStatus('error')
+    }
+    return false
+  }).finally(()=>{
+    if(task===olderRequest){olderRequest=null;if(!syncRequest)pendingDeletes.clear()}
   });
   return task.promise
 }
 async function resync(){
   clearTimeout(syncRetry);syncRequest?.abort();
+  if(!loaded)historyStatus('loading');
   const task=syncRequest=new AbortController(),oldest=loaded&&renderedOrder[0],batch=[];
   let cursor=null;
   try{
@@ -350,11 +374,13 @@ async function resync(){
       if(!stick&&merged)trackArrival(merged,fresh)
     }
     if(batch.length)renderMessages();
-    loaded=true;resolveReply();$('older').hidden=!next;
+    loaded=true;historyStatus();resolveReply();$('older').hidden=!next;
     if(stick)bottom();else{$('messages').scrollTop=top;refreshJumpButton()}
   }catch(e){
     if(task!==syncRequest)return;
-    handleAuth(e);
+    if(loaded||[401,403,404].includes(e.status)){
+      historyStatus();handleAuth(e)
+    }else historyStatus('error');
     if(connected&&(!e.status||e.status>=500||e.status===429))syncRetry=setTimeout(resync,5000);
   }finally{if(task===syncRequest){syncRequest=null;if(!olderRequest)pendingDeletes.clear()}}
 }
@@ -374,12 +400,12 @@ function status(kind,label){$('connection').className='connection '+kind;$('conn
 function disconnect(){
   connected=false;clearTimeout(reconnect);clearInterval(heartbeat);clearTimeout(openTimer);clearTimeout(syncRetry);
   entryRequest?.abort();syncRequest?.abort();olderRequest?.abort();
-  entryRequest=syncRequest=olderRequest=null;pendingDeletes.clear();$('older').disabled=false;
+  entryRequest=syncRequest=olderRequest=null;pendingDeletes.clear();olderStatus('idle');historyStatus();
   if(ws){const old=ws;ws=null;old.close()}
   live.reset();resetTyping();selected=null;online=[];$('dialDialog').close();$('callTarget').hidden=true;$('members').replaceChildren();$('count').textContent='在线人数未知';
   status('disconnected','已断开连接')
 }
-function showOffline(){disconnect();status('disconnected','网络已离线，等待恢复…')}
+function showOffline(){disconnect();if(!loaded)historyStatus('offline');status('disconnected','网络已离线，等待恢复…')}
 window.addEventListener('offline',showOffline);
 function retryConnection(){
   if(navigator.onLine===false){showOffline();return}
@@ -496,7 +522,7 @@ function clearConversationView(){
     previewObserver?.disconnect();
     messages.clear();renderedMessages.clear();renderedDividers.clear();announcedMessages.clear();renderedOrder=[];
     $('messageList').replaceChildren();$('pending').replaceChildren();$('messageAnnouncements').textContent='';
-    $('empty').hidden=false;$('older').hidden=true;refreshJumpButton(true);$('roomCode').hidden=true;
+    historyStatus();$('older').hidden=true;refreshJumpButton(true);$('roomCode').hidden=true;
     $('directBadge').hidden=true;$('share').hidden=true;
     $('conversationInitial').hidden=true;$('conversationInitial').textContent='';
     $('roomName').textContent=room==='lobby'?'公共大厅':'正在打开会话';
@@ -720,6 +746,7 @@ function closeDrawer(){
 $('count').onclick=()=>{const bar=document.querySelector('.memberbar'),open=bar.classList.toggle('members-open');$('count').setAttribute('aria-expanded',String(open))};$('menuToggle').onclick=()=>{navigation.inbox();renderRecent();const open=document.body.classList.toggle('drawer-open');$('menuToggle').setAttribute('aria-expanded',String(open));$('menuToggle').setAttribute('aria-label',open?'关闭导航菜单':'打开导航菜单')};$('drawerBackdrop').onclick=closeDrawer;$('newRoom').onclick=()=>{closeDrawer();showRoomPrompt('create')};$('lobby').onclick=()=>{closeDrawer();switchRoom('lobby')};
 $('rename').onclick=()=>{closeDrawer();$('entry').showModal()};$('entryForm').onsubmit=async ev=>{ev.preventDefault();ev.submitter.disabled=true;try{self=await api('/api/session',{method:'POST',body:JSON.stringify({nickname:$('nickname').value})});localStorage.setItem('chat-nickname',self.nickname);identity();$('entry').close();await enter()}catch(e){$('entryError').textContent=e.message}finally{ev.submitter.disabled=false}};
 $('share').onclick=async()=>{$('roomMore').hidden=true;$('moreToggle').setAttribute('aria-expanded','false');try{await navigator.clipboard.writeText(location.href);notice('会话链接已复制。私人群聊仍需口令。')}catch{notice('复制失败，请复制地址栏中的链接')}};
+$('retryHistory').onclick=()=>{if(!syncRequest)resync()};
 $('older').onclick=()=>history();
 $('messages').onscroll=()=>{
   const list=$('messages');
@@ -732,7 +759,7 @@ $('messages').onscroll=()=>{
   followLatest=list.scrollHeight-list.scrollTop-list.clientHeight<=2;
   if(followLatest)rememberLayout(list);
   refreshJumpButton(nearBottom());
-  if(list.scrollTop<30&&next)history()
+  if(list.scrollTop<30&&next&&$('older').dataset.phase!=='error')history()
 };
 // Keyboard, viewport, composer and late media layout changes all affect the
 // bottom edge. Preserve an explicit scroll away from the newest message.

@@ -643,7 +643,26 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
 #unread.has-new{color:var(--accent-ink);background:var(--accent);border-color:transparent}
 #typing{padding:6px 13px;color:var(--muted);font-size:12px}
 .date-divider{border:1px solid var(--rim);border-radius:20px;font-size:12px;font-variant-numeric:tabular-nums}
-.history-tools .load-older{background:var(--glass);border:1px solid var(--line);font-size:12px;border-radius:18px;color:var(--green);min-height:36px}
+#pending:not(:empty) + #empty{display:none}
+#historyStatus:not([hidden]){
+ display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;
+ width:fit-content;max-width:100%;margin:8px auto 16px;padding:10px 16px;
+ color:var(--muted);font-size:13px;line-height:1.5;background:var(--surface);
+ border-radius:var(--radius-card);box-shadow:var(--panel-shadow)
+}
+#messages:not(:has(article,.pending)) #historyStatus{margin-top:clamp(8px,20dvh,160px)}
+#historyStatus svg{color:var(--green);flex:none}
+#historyStatus[data-phase=error]{padding:6px 7px 6px 14px;color:var(--ink)}
+#historyStatus[data-phase=error] svg{color:var(--danger)}
+#retryHistory,.history-tools .load-older{
+ background:var(--soft);color:var(--green);border-radius:var(--radius-control);font-size:13px;
+ padding:6px 14px;min-height:42px;font-weight:600
+}
+.history-tools .load-older{background:var(--surface);box-shadow:var(--panel-shadow)}
+.history-tools .load-older[data-phase=error]{color:var(--danger)}
+@media(prefers-reduced-motion:no-preference){
+ #historyStatus[data-phase=loading] svg{animation:preview-spin 1.6s linear infinite}
+}
 @media(prefers-reduced-motion:no-preference){
  #unread:not([hidden]){animation:action-enter .23s var(--settle)}
 }

@@ -960,3 +960,46 @@ test('a receiver still disconnected after the grace period retries when negotiat
     return scheduled;
   }),true);
 });
+
+test('room history distinguishes pending, failed and confirmed empty snapshots',async t=>{
+  let loads=0;
+  const release=Promise.withResolvers();
+  const {page}=await fixture(t,async(path,route)=>{
+    if(!path.endsWith('/history'))return false;
+    if(++loads===1){
+      await release.promise;
+      await route.fulfill({status:503,json:{error:'同步暂时不可用'}});
+    }else await route.fulfill({json:{messages:[],next:null}});
+    return true;
+  });
+  await page.locator('#historyStatus[data-phase=loading]').waitFor();
+  assert.equal(await page.isVisible('#empty'),false);
+  release.resolve();
+  await page.locator('#retryHistory').waitFor();
+  assert.equal(await page.isVisible('#empty'),false);
+  await page.click('#retryHistory');
+  await page.locator('#empty').waitFor();
+  assert.equal(await page.isVisible('#historyStatus'),false);
+  assert.equal(loads,2);
+});
+
+test('earlier history keeps a failed cursor for manual retry without losing live messages',async t=>{
+  let pages=0;
+  const {page,sockets}=await fixture(t,async(path,route)=>{
+    if(!path.endsWith('/history'))return false;
+    const cursor=new URL(route.request().url()).searchParams.get('before');
+    if(!cursor)await route.fulfill({json:{messages:[message('latest','刚才')],next:'cursor-1'}});
+    else if(++pages===1)await route.fulfill({status:503,json:{error:'暂时不可用'}});
+    else await route.fulfill({json:{messages:[{...message('old','之前'),created:1}],next:null}});
+    return true;
+  });
+  await page.click('#older');
+  await page.locator('#older[data-phase=error]').waitFor();
+  sockets[0].send(JSON.stringify({type:'message',message:message('now','现在')}));
+  await page.getByText('现在',{exact:true}).waitFor();
+  await page.click('#older');
+  await page.getByText('之前').waitFor();
+  assert.equal(await page.isVisible('#older'),false);
+  assert.equal(await page.locator('#messageList article').count(),3);
+  assert.equal(pages,2);
+});
