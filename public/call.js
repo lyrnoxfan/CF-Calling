@@ -266,6 +266,12 @@ export class CallUI {
    const pc=this[role];
    if(!pc)return;
    this[role]=null;
+   if(role==='pub'){
+     // replaceTrack can still be pending when a failed publisher is closed.
+     pc.pendingVideo?.stop();
+     pc.pendingVideo=null;
+     this.switching=this.flipping=false;
+   }
    clearTimeout(pc.disconnectTimer);
    pc.onconnectionstatechange=pc.ontrack=null;
    pc.close()
@@ -290,7 +296,7 @@ export class CallUI {
    try{await sender.setParameters(params);pc.profile=profile;pc.sharing=sharing}catch{/* Browser manages pacing. */}
  }
  async toggleDisplay(){
-   if(this.switching||!this.joined)return;
+   if(this.switching||this.flipping||!this.joined||(!this.display&&!this.pub))return;
    const epoch=this.epoch,pc=this.pub;
    this.switching=true;this.draw();
    let fresh;
@@ -309,6 +315,7 @@ export class CallUI {
        if(pc!==this.pub||epoch!==this.epoch||!track)return;
        const sender=pc.getSenders().find(s=>s.track?.kind==='video');
        if(!sender)throw Error('视频通道不可用');
+       pc.pendingVideo=track;
        await sender.replaceTrack(track);
        if(epoch!==this.epoch||pc!==this.pub)return;
        this.cameraWasOn=camera.enabled;camera.enabled=false;
@@ -316,13 +323,14 @@ export class CallUI {
        track.onended=()=>{if(this.display===track)this.toggleDisplay()}
      }
    }catch(e){
-     if(epoch===this.epoch&&e.name!=='NotAllowedError'){
+     if(epoch===this.epoch&&pc===this.pub&&e.name!=='NotAllowedError'){
        if(!fresh&&!this.display&&pc?.getSenders().some(s=>s.track?.readyState==='ended'))this.recover();
        this.notice('切换屏幕共享失败，请重试')
      }
    }finally{
      fresh?.getTracks().forEach(t=>t.stop());
-     if(epoch===this.epoch){
+     if(epoch===this.epoch&&pc===this.pub){
+       if(pc)pc.pendingVideo=null;
        this.switching=false;
        if(this.pub)this.pub.profile=null;
        this.draw();
@@ -555,7 +563,41 @@ export class CallUI {
      this.leave()
    }
  }
- async flip(){if(!this.local||!this.pub||this.flipping||this.recovering||this.display||this.switching)return;const epoch=this.epoch,pub=this.pub;this.flipping=true;this.draw();let fresh;try{const facing=this.facing==='user'?'environment':'user';const old=this.local.getVideoTracks()[0];if(!old)return;fresh=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:facing},width:{ideal:640},height:{ideal:360}}});if(pub!==this.pub){fresh.getTracks().forEach(t=>t.stop());return}const track=fresh.getVideoTracks()[0],sender=this.pub.getSenders().find(s=>s.track?.kind==='video');if(!sender)throw new Error('摄像头轨道不可用');track.enabled=false;await sender.replaceTrack(track);if(pub!==this.pub){track.stop();return}track.enabled=old.enabled;this.watchDevice(track);this.local.removeTrack(old);old.stop();this.local.addTrack(track);$('localVideo').querySelector('video').srcObject=this.local;this.facing=facing}catch(e){fresh?.getTracks().forEach(t=>t.stop());if(epoch===this.epoch)this.notice('无法切换摄像头：'+e.message)}finally{if(epoch===this.epoch){this.flipping=false;this.draw()}}}
+ async flip(){
+   if(!this.local||!this.pub||this.flipping||this.recovering||this.display||this.switching)return;
+   const pub=this.pub;
+   this.flipping=true;this.draw();
+   let fresh;
+   try{
+     const facing=this.facing==='user'?'environment':'user';
+     const old=this.local.getVideoTracks()[0];
+     if(!old)return;
+     fresh=await navigator.mediaDevices.getUserMedia({
+       audio:false,video:{facingMode:{ideal:facing},width:{ideal:640},height:{ideal:360}}
+     });
+     if(pub!==this.pub)return;
+     const track=fresh.getVideoTracks()[0],sender=pub.getSenders().find(s=>s.track?.kind==='video');
+     if(!sender||!track)throw Error('摄像头轨道不可用');
+     track.enabled=false;
+     pub.pendingVideo=track;
+     await sender.replaceTrack(track);
+     if(pub!==this.pub)return;
+     track.enabled=old.enabled;
+     this.watchDevice(track);
+     this.local.removeTrack(old);old.stop();
+     this.local.addTrack(track);
+     fresh=null;
+     $('localVideo').querySelector('video').srcObject=this.local;
+     this.facing=facing
+   }catch(e){
+     if(pub===this.pub)this.notice('无法切换摄像头：'+e.message)
+   }finally{
+     fresh?.getTracks().forEach(t=>t.stop());
+     if(pub===this.pub){
+       pub.pendingVideo=null;this.flipping=false;this.draw()
+     }
+   }
+ }
  async decline(){if(!this.call)return;try{await this.op('decline');await this.refresh()}catch(e){this.notice(e.message)}}
  release(room,callId,op,cap){
    const headers={'Content-Type':'application/json'};

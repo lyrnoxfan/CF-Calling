@@ -768,3 +768,55 @@ test('Escape in the expired room prompt returns to the lobby and clears the pass
   assert.equal(await page.inputValue('#password'),'');
   assert.equal(await page.inputValue('#joinRoomPassword'),'');
 });
+
+for(const source of ['screen','camera'])test('hangup stops a pending '+source+' replacement before negotiation finishes',{timeout:20000},async t=>{
+  const page=await groupVideo(t);
+  const stopped=await page.evaluate(async source=>{
+    const ui=window.groupCall;
+    const local=ui.local;
+    const fresh=document.createElement('canvas').captureStream(10);
+    const entered=Promise.withResolvers(),finish=Promise.withResolvers();
+    const sender={
+      track:local.getVideoTracks()[0],
+      replaceTrack(){entered.resolve();return finish.promise},
+    };
+    ui.pub={connectionState:'connected',getSenders:()=>[sender],close(){}};
+    ui.release=()=>{};
+    navigator.mediaDevices.getDisplayMedia=navigator.mediaDevices.getUserMedia=async()=>fresh;
+    const swap=source==='screen'?ui.toggleDisplay():ui.flip();
+    await entered.promise;
+    ui.leave();
+    const state=[local.active,fresh.active];
+    finish.resolve();await swap;
+    return [...state,fresh.active,!!ui.display,!!ui.local];
+  },source);
+  assert.deepEqual(stopped,[false,false,false,false,false]);
+});
+
+test('a publisher reset discards its pending screen without unlocking a newer switch',{timeout:20000},async t=>{
+  const page=await groupVideo(t);
+  const state=await page.evaluate(async()=>{
+    const ui=window.groupCall;
+    const camera=ui.local.getVideoTracks()[0];
+    const makeSwap=()=>{
+      const fresh=document.createElement('canvas').captureStream(10);
+      const entered=Promise.withResolvers(),finish=Promise.withResolvers();
+      const sender={track:camera,replaceTrack(){entered.resolve();return finish.promise}};
+      ui.pub={connectionState:'connected',getSenders:()=>[sender],close(){}};
+      navigator.mediaDevices.getDisplayMedia=async()=>fresh;
+      return {fresh,entered,finish,swap:ui.toggleDisplay()};
+    };
+    const old=makeSwap();await old.entered.promise;
+    ui.closePC('pub');
+    const stopped=!old.fresh.active;
+    if(ui.switching)throw Error('previous publisher still blocks screen sharing');
+    const next=makeSwap();await next.entered.promise;
+    old.finish.resolve();await old.swap;
+    const busy=ui.switching;
+    next.finish.resolve();await next.swap;
+    const sharing=ui.display===next.fresh.getVideoTracks()[0]&&!camera.enabled;
+    ui.cleanup();
+    return {stopped,busy,sharing,closed:!next.fresh.active};
+  });
+  assert.deepEqual(state,{stopped:true,busy:true,sharing:true,closed:true});
+});
