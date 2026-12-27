@@ -374,7 +374,7 @@ async function resync(){
 }
 function handleAuth(e){
   notice(e.message);
-  if(e.status===403){outbox.activate(null);disconnect();openPrivate(false)}
+  if(e.status===403){outbox.activate(null);disconnect();showRoomPrompt('resume')}
   if(e.status===401){clearIdentity();if(!$('entry').open)$('entry').showModal()}
   if(e.status===404&&room.startsWith('dm-')){
     outbox.activate(null);disconnect();clearConversationView();
@@ -518,6 +518,7 @@ function clearConversationView(){
     $('replyText').textContent='';$('replyName').textContent='';deleting=null;
 }
 function clearIdentity(){
+  closeRoomPrompt();
   disconnect();roomGeneration++;loaded=false;next=null;
   live.dismissDock();$('liveDialog').close();$('leaveConversation').close('stay');
   call.unload();call.call=null;call.refreshTicket=null;call.draw();
@@ -565,13 +566,86 @@ async function switchRoom(rid){
     const replyId=replying?.id||restoringReply;
     if(input.value||replyId)drafts.set(room,{text:input.value,replyId});
     clearReply();
+    closeRoomPrompt();
     disconnect();roomGeneration++;room=rid;attempts=0;loaded=false;next=null;
     clearConversationView();
     input.readOnly=drafts.has(room);input.value='';input.oninput();
   }finally{switching=false}
   await enter()
 }
-let privateCreate=true;function openPrivate(create){privateCreate=create;$('privateTitle').textContent=create?'新建群聊':'输入群聊口令';$('roomLabel').hidden=!create;$('roomInput').required=create;$('password').value='';$('privateError').textContent='';if(!$('private').open)$('private').showModal()}
+// One active prompt owns its request. A dismissed prompt cannot navigate a later conversation.
+let roomPrompt;
+function closeRoomPrompt(){
+  if(!roomPrompt)return;
+  const {dialog,request}=roomPrompt;
+  roomPrompt=null;
+  request?.abort();
+  dialog.querySelector('form').reset();
+  dialog.close()
+}
+function showRoomPrompt(mode){
+  closeRoomPrompt();
+  const create=mode==='create',join=mode==='join';
+  const dialog=$(join?'joinRoomDialog':'private'),form=dialog.querySelector('form');
+  const error=form.querySelector('.error'),submit=form.querySelector('[type=submit]');
+  const prompt={dialog};
+  roomPrompt=prompt;
+  const glyph=$(create?'newRoom':'joinShortcut').querySelector('svg');
+  dialog.querySelector('.room-dialog-icon').replaceChildren(glyph.cloneNode(true));
+  const action=create?'创建群聊':join?'加入群聊':'重新进入';
+  function busy(pending){
+    form.setAttribute('aria-busy',String(pending));
+    for(const input of form.querySelectorAll('input'))input.readOnly=pending;
+    submit.disabled=pending;
+    submit.textContent=pending?(create?'正在创建…':'正在加入…'):action
+  }
+  if(!join){
+    $('privateTitle').textContent=create?'新建群聊':'重新进入群聊';
+    $('privateHint').textContent=create?'口令至少 8 个字符，请只分享给信任的人。':'访问已过期，请重新输入群聊口令。';
+    $('roomLabel').hidden=!create;
+    $('roomInput').required=create;
+    $('password').autocomplete=create?'new-password':'off'
+  }
+  error.textContent='';
+  form.oninput=()=>{error.textContent=''};
+  busy(false);
+  const cancel=()=>{
+    closeRoomPrompt();
+    if(mode==='resume')switchRoom('lobby')
+  };
+  dialog.oncancel=event=>{event.preventDefault();cancel()};
+  $(join?'joinRoomCancel':'privateCancel').onclick=cancel;
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    if(prompt!==roomPrompt||prompt.request)return;
+    const code=join?$('joinRoomCode').value.trim():room;
+    if(join&&!/^[a-zA-Z0-9-]{1,80}$/.test(code)){
+      error.textContent='请输入有效的房号';$('joinRoomCode').focus();return
+    }
+    const password=$(join?'joinRoomPassword':'password').value;
+    const body=create?{name:$('roomInput').value,password}:{password};
+    error.textContent='';
+    prompt.request=new AbortController();
+    busy(true);
+    let result;
+    try{
+      result=await api(create?'/api/rooms':'/api/r/'+encodeURIComponent(code)+'/join',{
+        method:'POST',body:JSON.stringify(body),signal:prompt.request.signal,
+      });
+    }catch(e){
+      if(prompt!==roomPrompt)return;
+      prompt.request=null;busy(false);
+      error.textContent=e.message;
+      return
+    }
+    if(prompt!==roomPrompt)return;
+    prompt.request=null;
+    closeRoomPrompt();
+    if(mode==='resume')await enter();
+    else await switchRoom(create?result.id:code)
+  };
+  dialog.showModal()
+}
 const searchKind={image:'图片',video:'视频',audio:'语音',file:'文件'};
 function renderHighlight(node,value,query){const lower=value.toLowerCase(),needle=query.toLowerCase();let at=0,index;while(needle&&(index=lower.indexOf(needle,at))>=0){if(index>at)node.append(document.createTextNode(value.slice(at,index)));node.append(newEl('mark','',value.slice(index,index+needle.length)));at=index+needle.length}if(at<value.length)node.append(document.createTextNode(value.slice(at)))}
 let searchRequest=null;
@@ -657,7 +731,7 @@ function closeDrawer(){
   document.body.classList.remove('drawer-open');
   $('menuToggle').setAttribute('aria-expanded','false');$('menuToggle').setAttribute('aria-label','打开导航菜单');
 }
-$('count').onclick=()=>{const bar=document.querySelector('.memberbar'),open=bar.classList.toggle('members-open');$('count').setAttribute('aria-expanded',String(open))};$('menuToggle').onclick=()=>{navigation.inbox();renderRecent();const open=document.body.classList.toggle('drawer-open');$('menuToggle').setAttribute('aria-expanded',String(open));$('menuToggle').setAttribute('aria-label',open?'关闭导航菜单':'打开导航菜单')};$('drawerBackdrop').onclick=closeDrawer;$('newRoom').onclick=()=>{closeDrawer();openPrivate(true)};$('lobby').onclick=()=>{closeDrawer();switchRoom('lobby')};$('privateCancel').onclick=()=>{$('private').close();if(!privateCreate)switchRoom('lobby')};$('privateForm').onsubmit=async ev=>{ev.preventDefault();const button=ev.submitter;button.disabled=true;try{if(privateCreate){const r=await api('/api/rooms',{method:'POST',body:JSON.stringify({name:$('roomInput').value,password:$('password').value})});$('private').close();await switchRoom(r.id)}else{await post('join',{password:$('password').value});$('private').close();await enter()}}catch(e){$('privateError').textContent=e.message}finally{button.disabled=false}};
+$('count').onclick=()=>{const bar=document.querySelector('.memberbar'),open=bar.classList.toggle('members-open');$('count').setAttribute('aria-expanded',String(open))};$('menuToggle').onclick=()=>{navigation.inbox();renderRecent();const open=document.body.classList.toggle('drawer-open');$('menuToggle').setAttribute('aria-expanded',String(open));$('menuToggle').setAttribute('aria-label',open?'关闭导航菜单':'打开导航菜单')};$('drawerBackdrop').onclick=closeDrawer;$('newRoom').onclick=()=>{closeDrawer();showRoomPrompt('create')};$('lobby').onclick=()=>{closeDrawer();switchRoom('lobby')};
 $('rename').onclick=()=>{closeDrawer();$('entry').showModal()};$('entryForm').onsubmit=async ev=>{ev.preventDefault();ev.submitter.disabled=true;try{self=await api('/api/session',{method:'POST',body:JSON.stringify({nickname:$('nickname').value})});localStorage.setItem('chat-nickname',self.nickname);identity();$('entry').close();await enter()}catch(e){$('entryError').textContent=e.message}finally{ev.submitter.disabled=false}};
 $('share').onclick=async()=>{$('roomMore').hidden=true;$('moreToggle').setAttribute('aria-expanded','false');try{await navigator.clipboard.writeText(location.href);notice('会话链接已复制。私人群聊仍需口令。')}catch{notice('复制失败，请复制地址栏中的链接')}};
 $('older').onclick=()=>history();
@@ -909,7 +983,12 @@ for(const emoji of ['👍','❤️','😂','👏','🎉']){
 $('cancelReply').onclick=clearReply;
 let deleting=null;$('deleteMessage').onclick=()=>{deleting=menuMessage;closeMessageMenu();$('deleteDialog').showModal()};$('cancelDelete').onclick=()=>$('deleteDialog').close();$('confirmDelete').onclick=async()=>{if(!deleting)return;const gen=roomGeneration,target=deleting;try{await api(endpoint('delete',target.id),{method:'POST',body:'{}'});if(gen!==roomGeneration||deleting!==target)return;putMessage({...target,deleted:1,text:null});$('deleteDialog').close();deleting=null}catch(e){notice(e.message)}};
 $('messageMenu').onkeydown=ev=>{const buttons=[...$('messageMenu').querySelectorAll('button:not([hidden])')];if(['ArrowDown','ArrowUp'].includes(ev.key)){ev.preventDefault();const i=buttons.indexOf(document.activeElement);buttons[(i+(ev.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length].focus()}if(ev.key==='Escape'){ev.preventDefault();closeMessageMenu()?.focus()}};
-$('joinRoomMore').onclick=()=>{$('roomMore').hidden=true;$('moreToggle').setAttribute('aria-expanded','false');$('joinRoomError').textContent='';$('joinRoomCode').value='';$('joinRoomPassword').value='';$('joinRoomDialog').showModal()};$('joinRoomCancel').onclick=()=>$('joinRoomDialog').close();$('joinRoomForm').onsubmit=async ev=>{ev.preventDefault();const code=$('joinRoomCode').value.trim(),password=$('joinRoomPassword').value;if(!/^[a-zA-Z0-9-]{1,80}$/.test(code)){$('joinRoomError').textContent='请输入有效的房号';return}ev.submitter.disabled=true;try{await api(`/api/r/${encodeURIComponent(code)}/join`,{method:'POST',body:JSON.stringify({password})});$('joinRoomDialog').close();await switchRoom(code)}catch(e){$('joinRoomError').textContent=e.message}finally{ev.submitter.disabled=false}};$('roomCode').onclick=async()=>{try{await navigator.clipboard.writeText(room);notice('房号已复制')}catch{notice('复制失败，请手动选择房号')}};
+$('joinRoomMore').onclick=()=>{
+  $('roomMore').hidden=true;
+  $('moreToggle').setAttribute('aria-expanded','false');
+  showRoomPrompt('join')
+};
+$('roomCode').onclick=async()=>{try{await navigator.clipboard.writeText(room);notice('房号已复制')}catch{notice('复制失败，请手动选择房号')}};
 $('moreToggle').onclick=()=>{const open=$('roomMore').hidden;$('roomMore').hidden=!open;$('moreToggle').setAttribute('aria-expanded',String(open))};$('createRoomMore').onclick=()=>{$('roomMore').hidden=true;$('moreToggle').setAttribute('aria-expanded','false');$('newRoom').click()};$('renameMore').onclick=()=>{$('roomMore').hidden=true;$('moreToggle').setAttribute('aria-expanded','false');$('rename').click()};
 const interactions=new Set(['🙏','🙋','💋','❤️','💔','🧍','👍','👎','🤝','✌️','🤞','🤙','✊','👌']);
 const objects=new Set(['❓','🍺','☕','🎂','🌹','🥀','🔪','💣','💩','🌙','🌞','🎉','🎁','🧧','🀅','🧨','🎆','🧯','🐷','🐧']);

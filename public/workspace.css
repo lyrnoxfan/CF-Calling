@@ -781,3 +781,34 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
 .audio-card .preview-status{padding:5px;min-height:50px;gap:6px}
 .message-content:has(.audio-card,.preview-status:not([hidden])){width:286px}
 .bubble:has(.preview-status:not([hidden])) .enlarge{display:none}
+
+/* Shared layout for creating, joining and reopening a private group. */
+.room-dialog{
+ width:min(408px,calc(100% - 24px));padding:clamp(20px,5vw,30px);
+ border-radius:26px;box-shadow:var(--shadow);scrollbar-width:thin
+}
+.room-dialog-heading{display:flex;align-items:center;gap:13px}
+.room-dialog-icon{
+ display:grid;place-items:center;flex:none;width:45px;height:45px;
+ color:var(--green);background:var(--soft);border-radius:16px
+}
+.room-dialog h2{font-size:21px;letter-spacing:0;margin:0}
+.room-dialog p{margin:12px 0 0;line-height:1.65;text-wrap:balance}
+.room-dialog label{font-size:13px;font-weight:600;gap:6px;margin-top:16px}
+.room-dialog input{border-color:transparent;font-weight:400;min-width:0;width:100%;padding:11px 14px;min-height:48px}
+.room-dialog input:focus-visible{outline:none;border-color:var(--focus);box-shadow:0 0 0 3px color-mix(in srgb,var(--focus) 14%,transparent)}
+.room-dialog .error:empty{display:none}
+.room-dialog .error:not(:empty){
+ padding:9px 12px;border-radius:12px;overflow-wrap:anywhere;
+ background:color-mix(in srgb,var(--danger) 9%,transparent)
+}
+.room-dialog .dialog-actions{display:grid;grid-template-columns:2fr 3fr;gap:10px}
+.room-dialog .dialog-actions button{padding:9px 6px;min-height:46px;font-size:15px}
+.room-dialog form[aria-busy=true] .primary-action{opacity:.75}
+@media(max-height:480px){
+ .room-dialog{padding:16px 20px;max-height:calc(100dvh - 16px)}
+ .room-dialog-icon{width:36px;height:36px;border-radius:12px}
+ .room-dialog h2{font-size:19px}
+ .room-dialog label,.room-dialog p,.room-dialog .dialog-actions{margin-top:8px}
+ .room-dialog input{min-height:42px;padding-block:8px}
+}

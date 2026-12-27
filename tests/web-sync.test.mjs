@@ -717,3 +717,54 @@ test('an undecodable attachment refreshes once before offering a manual retry',a
   assert.equal(tickets,2);
   assert.equal(await page.isVisible('.enlarge'),false);
 });
+
+test('dismissing a pending join cannot switch rooms or close a later join form',async t=>{
+  const {page,requests}=await fixture(t);
+  await page.evaluate(()=>{
+    const original=window.fetch;
+    window.fetch=(path,options)=>{
+      if(!String(path).endsWith('/join'))return original(path,options);
+      // Simulate a response already in flight that wins the race against abort().
+      window.joinSignal=options.signal;
+      return new Promise(resolve=>{window.finishJoin=()=>resolve(Response.json({}))});
+    }
+  });
+  const open=async()=>{
+    await page.click('#moreToggle');await page.click('#joinRoomMore');
+  };
+  await open();
+  await page.fill('#joinRoomCode','1234567890');await page.fill('#joinRoomPassword','secret');
+  await page.click('#joinRoomForm button[type=submit]');
+  await page.waitForFunction(()=>!!window.finishJoin);
+  assert.equal(await page.isDisabled('#joinRoomForm button[type=submit]'),true);
+  await page.keyboard.press('Escape');
+  await page.locator('#joinRoomDialog').waitFor({state:'hidden'});
+  assert.equal(await page.evaluate(()=>window.joinSignal.aborted),true);
+  assert.equal(await page.inputValue('#joinRoomPassword'),'');
+  await open();
+  await page.fill('#joinRoomCode','2222222222');
+  assert.equal(await page.isEnabled('#joinRoomForm button[type=submit]'),true);
+  await page.fill('#joinRoomPassword','other');
+  await page.evaluate(()=>window.finishJoin());
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  assert.ok(await page.isVisible('#joinRoomDialog'));
+  assert.equal(await page.inputValue('#joinRoomCode'),'2222222222');
+  assert.equal(requests.includes('/api/r/1234567890/state'),false);
+});
+
+test('Escape in the expired room prompt returns to the lobby and clears the passphrase',async t=>{
+  const {page}=await fixture(t,async(path,route)=>{
+    if(!path.endsWith('/1234567890/state'))return false;
+    await route.fulfill({status:403,json:{error:'授权已过期'}});
+    return true;
+  });
+  await page.getByText('历史-lobby').waitFor();
+  await page.click('#moreToggle');await page.click('#joinRoomMore');
+  await page.fill('#joinRoomCode','1234567890');await page.fill('#joinRoomPassword','secret');
+  await page.click('#joinRoomForm button[type=submit]');
+  await page.fill('#password','secret');
+  await page.keyboard.press('Escape');
+  await page.getByText('历史-lobby').waitFor();
+  assert.equal(await page.inputValue('#password'),'');
+  assert.equal(await page.inputValue('#joinRoomPassword'),'');
+});
