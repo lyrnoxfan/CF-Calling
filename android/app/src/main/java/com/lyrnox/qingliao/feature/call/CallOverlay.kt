@@ -88,6 +88,12 @@ fun CallOverlay(
     val videos = state.videos.filter { it.eglContext != null }
     val hasVideo = videos.isNotEmpty()
     val group = videos.size > 1
+    var selected by remember(state.callId) { mutableStateOf<String?>(null) }
+    val localVisible = !finished && !state.sharing && state.cameraEnabled && localTrack != null && localEgl != null
+    val retained = retainedVideoFocus(selected, state.remoteMemberIds, localVisible)
+    LaunchedEffect(selected, retained) {
+        if (selected != retained) selected = retained
+    }
     val message = when {
         finished -> state.error ?: state.status
         state.renewing -> "网络波动，正在恢复通话连接"
@@ -113,7 +119,9 @@ fun CallOverlay(
             } else videos
             ParticipantGrid(
                 tiles,
-                Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                pinned = retained,
+                onFocus = { selected = it },
+                modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
                     .padding(top = if (compact) 42.dp else 62.dp, bottom = if (compact) 94.dp else 132.dp),
             )
         } else if (hasVideo) {
@@ -237,6 +245,7 @@ fun CallOverlay(
                         control = if (state.sharing) Control.Stop else Control.Screen,
                         label = if (state.sharing) "停止共享" else if (state.sharePending) "准备中" else "共享屏幕",
                         active = true,
+                        enabled = !state.sharePending,
                         onClick = onShare,
                     )
                 }
@@ -276,9 +285,14 @@ private fun CallDuration(started: Long) {
 }
 
 @Composable
-private fun ParticipantGrid(videos: List<RemoteCallVideo>, modifier: Modifier) {
-    var pinned by remember(videos.map { it.memberId }) { mutableStateOf<String?>(null) }
-    val visible = pinned?.let { id -> videos.filter { it.memberId == id } } ?: videos
+private fun ParticipantGrid(
+    videos: List<RemoteCallVideo>,
+    pinned: String?,
+    onFocus: (String?) -> Unit,
+    modifier: Modifier,
+) {
+    val focused = videos.firstOrNull { it.memberId == pinned }
+    val visible = if (focused != null) listOf(focused) else videos
     BoxWithConstraints(modifier.padding(horizontal = 8.dp)) {
         val columns = when {
             maxWidth > maxHeight && videos.size > 6 -> 4
@@ -291,33 +305,35 @@ private fun ParticipantGrid(videos: List<RemoteCallVideo>, modifier: Modifier) {
                 Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     row.forEach { participant ->
                         key(participant.memberId) {
-                            Box(
+                            Column(
                                 Modifier.weight(1f).fillMaxHeight()
-                                    .clip(RoundedCornerShape(16.dp)).background(Color(0xFF122E30))
-                                    .clickable(onClickLabel = if (pinned == null) "放大画面" else "还原网格") {
-                                        pinned = if (pinned == null) participant.memberId else null
+                                    .clip(RoundedCornerShape(16.dp)).background(Color(0xFF233C41))
+                                    .clickable(onClickLabel = if (focused == null) "放大画面" else "还原网格") {
+                                        onFocus(if (focused == null) participant.memberId else null)
                                     },
                             ) {
                                 CallVideoView(
                                     participant.track, checkNotNull(participant.eglContext), mirror = participant.memberId.isEmpty(),
-                                    modifier = Modifier.fillMaxSize(),
+                                    modifier = Modifier.weight(1f).fillMaxWidth(),
                                 )
-                                Text(
-                                    if (pinned == null) "放大" else "还原",
-                                    Modifier.align(Alignment.TopEnd).padding(8.dp)
-                                        .background(Color(0xBB071115), RoundedCornerShape(12.dp))
-                                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                                    color = Color.White, fontSize = 12.sp,
-                                )
-                                val name = participant.nickname.ifBlank { "在线成员" }
-                                Text(
-                                    if (participant.memberId.isEmpty()) name else "$name · #${participant.memberId.take(6)}",
-                                    modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
-                                        .clip(RoundedCornerShape(8.dp)).background(Color(0xBB071115))
-                                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    color = Color.White, fontSize = 12.sp,
-                                )
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    val name = participant.nickname.ifBlank { "在线成员" }
+                                    Text(
+                                        if (participant.memberId.isEmpty()) name else "$name · #${participant.memberId.take(6)}",
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        color = Color(0xFFDAEAE9), fontSize = 12.sp,
+                                    )
+                                    Text(
+                                        if (focused == null) "放大" else "还原",
+                                        color = Color(0xFF84E8CF), fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                    )
+                                }
                             }
                         }
                     }
@@ -335,6 +351,7 @@ private fun CallControlButton(
     label: String,
     active: Boolean,
     danger: Boolean = false,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val compact = LocalConfiguration.current.screenHeightDp < 480
@@ -346,19 +363,21 @@ private fun CallControlButton(
     val fill by animateColorAsState(
         when {
             danger -> Color(0xFFD83452)
+            control == Control.Stop -> Color(0xFF84E8CF)
             active -> Color(0xFF354B50)
             else -> Color(0xFFE5F6F0)
         },
         tween(170), label = "通话按钮背景",
     )
     val tint by animateColorAsState(
-        if (active || danger) Color.White else Color(0xFF163735),
+        if (control == Control.Stop || (!active && !danger)) Color(0xFF163735) else Color.White,
         tween(170), label = "通话图标颜色",
     )
     Column(
         modifier = Modifier.widthIn(min = 68.dp, max = 92.dp).clip(RoundedCornerShape(22.dp))
+            .graphicsLayer { alpha = if (enabled) 1f else 0.62f }
             .semantics { contentDescription = label }
-            .clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onClick),
+            .clickable(interactionSource = source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -385,7 +404,7 @@ private fun CallControlButton(
                                 moveTo(12f, 7f); lineTo(12f, 14f)
                             }, tint, style = line)
                         }
-                        Control.Stop -> drawRoundRect(Color(0xFF71E6C8), Offset(5f, 5f), Size(14f, 14f), CornerRadius(3f))
+                        Control.Stop -> drawRoundRect(tint, Offset(5f, 5f), Size(14f, 14f), CornerRadius(3f))
                         Control.Camera -> {
                             drawRoundRect(tint, Offset(2f, 5f), Size(13f, 14f), CornerRadius(3f), line)
                             drawPath(Path().apply {

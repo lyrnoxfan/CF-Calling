@@ -6,6 +6,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -89,6 +90,22 @@ class ComposeUiTest {
         composeRule.onNodeWithContentDescription("恢复视频").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("挂断").assertIsDisplayed().performClick()
         assertTrue(closed)
+    }
+
+    @Test
+    fun preparingScreenShareDisablesOnlyThePendingAction() {
+        composeRule.setContent {
+            QingliaoTheme(darkTheme = true) {
+                CallOverlay(
+                    CallUiState(kind = "video", phase = CallPhase.CONNECTED, sharePending = true),
+                    "同学", null, null, {}, {}, {},
+                )
+            }
+        }
+        composeRule.onNodeWithContentDescription("准备中").assertIsDisplayed().assertIsNotEnabled()
+        composeRule.onNodeWithContentDescription("暂停视频").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("静音").assertIsDisplayed().performClick()
+        composeRule.onNodeWithContentDescription("挂断").assertIsDisplayed().performClick()
     }
 
     @Test

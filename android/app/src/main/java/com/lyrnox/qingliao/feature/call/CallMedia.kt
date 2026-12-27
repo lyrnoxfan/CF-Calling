@@ -75,3 +75,12 @@ internal class VideoBudget {
         return limited
     }
 }
+
+/** The empty member ID represents our own camera in the group grid. */
+internal fun retainedVideoFocus(
+    selected: String?,
+    remoteMemberIds: Set<String>,
+    localVisible: Boolean,
+): String? = selected?.takeIf { id ->
+    if (id.isEmpty()) localVisible else id in remoteMemberIds
+}

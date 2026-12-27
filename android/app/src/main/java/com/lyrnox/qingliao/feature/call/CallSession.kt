@@ -60,6 +60,7 @@ data class CallUiState(
     val remoteVideoCount: Int = 0,
     val videos: List<RemoteCallVideo> = emptyList(),
     val participants: Int = 0,
+    val remoteMemberIds: Set<String> = emptySet(),
     val connectedAtMs: Long? = null,
     val sharing: Boolean = false,
     val sharePending: Boolean = false,
@@ -529,6 +530,8 @@ class CallSession(
                     }
                 }
                 nicknames.keys.retainAll(present)
+                // Keep membership separate from the temporary gaps between video subscriptions.
+                _state.update { if (stopRequested.get()) it else it.copy(remoteMemberIds = present) }
                 if (revisions.any { (id, version) -> ready[id] != version }) subscriptions.invalidate()
                 checkReceiver()
                 subscriptions.sync(ready.keys, ::resetSubscriber, ::subscribe)
