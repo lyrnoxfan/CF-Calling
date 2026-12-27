@@ -339,6 +339,27 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
 #callState{overflow-wrap:anywhere}
 #callTime{flex:none}
 .call-panel[data-kind=audio] #videos:empty{display:none}
+/* Keep the caller's short ID visible even when the nickname is truncated. */
+.call-panel.incoming{
+ background:linear-gradient(115deg,var(--soft),var(--surface) 78%);
+ border:0;box-shadow:var(--panel-shadow);gap:12px;padding:14px
+}
+.incoming :is(.call-live-dot,.call-metrics,#videos){display:none}
+.incoming .call-panel-heading{flex:1;min-width:0;gap:12px;padding:0}
+.incoming #callerAvatar{width:46px;height:46px;border-radius:16px;font-size:19px}
+.incoming #callInfo{display:block;font-size:17px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.incoming #callState{font-size:13px;line-height:1.5;font-variant-numeric:tabular-nums}
+.call-panel.incoming .controls{background:none;border:0;margin:0;padding:0;gap:10px}
+.call-panel.incoming .call-control{min-height:46px;flex:1;font-size:14px;white-space:nowrap;padding:8px 12px}
+.incoming #declineCall{background:var(--surface);color:var(--danger);box-shadow:var(--panel-shadow)}
+@media(min-width:560px){
+ .call-panel.incoming{flex-direction:row;align-items:center;padding:16px 20px}
+ .call-panel.incoming .call-control{min-width:100px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .incoming #callerAvatar{animation:surface-enter .24s var(--ease-out)}
+}
+
 /* Keep each voice stream next to its owner, including namesakes. */
 .call-panel[data-kind=audio]:not(.is-folded) #videos:not(:empty){
  grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));margin-top:8px;scrollbar-width:thin
@@ -773,12 +794,12 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
 }
 .call-panel.is-fullscreen #videos{grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
 @media(max-width:700px){
- .call-panel[data-kind=video]:not(.is-folded) .call-control{flex:1 1 29%;min-width:0;padding:6px 2px;font-size:12px;gap:3px}
+ .call-panel[data-kind=video]:not(.is-folded,.incoming) .call-control{flex:1 1 29%;min-width:0;padding:6px 2px;font-size:12px;gap:3px}
  .call-panel[data-kind=video] .call-control svg{width:19px;height:19px}
  .call-panel.is-fullscreen #videos{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))}
 }
 @media(max-height:480px) and (min-width:510px){
- .call-panel[data-kind=video]:not(.is-folded) .call-control{flex:1;flex-direction:column;padding:4px 0;font-size:11px;gap:1px}
+ .call-panel[data-kind=video]:not(.is-folded,.incoming) .call-control{flex:1;flex-direction:column;padding:4px 0;font-size:11px;gap:1px}
  .call-panel.is-fullscreen{padding-block:calc(4px + env(safe-area-inset-top)) calc(5px + env(safe-area-inset-bottom))}
  .call-panel.is-fullscreen .controls{margin-top:2px;padding-top:4px}
  .call-panel[data-kind=video]:not(.is-fullscreen,.is-folded):has(#videos figure){
@@ -795,7 +816,7 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
  .call-panel[data-kind=video]:not(.is-fullscreen,.is-folded):has(#videos figure) .controls{
   gap:4px;border:0;padding:0;margin:4px 0 0;align-self:center
  }
- .call-panel[data-kind=video]:not(.is-fullscreen,.is-folded) .call-control{flex:1 1 29%}
+ .call-panel[data-kind=video]:not(.is-fullscreen,.is-folded,.incoming) .call-control{flex:1 1 29%}
 }
 
 /* Keep attachment feedback inside the originating message. */

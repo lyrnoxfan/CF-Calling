@@ -1,4 +1,4 @@
-import {identityLabel,appendPerson} from './identity.js';
+import {identityLabel,appendPerson,avatarInitial,avatarColor} from './identity.js';
 import {roundTripMs,VideoBudget} from './live-path.js';
 const $=id=>document.getElementById(id);
 function label(id,value){
@@ -133,11 +133,23 @@ export class CallUI {
    $('callPanel').dataset.phase=problem?'recovering':this.busy||waiting?'connecting':this.joined?'active':'invited';
    const action=$('acceptCall').querySelector('span:last-child'),verb=c.invited?'接听':'加入通话';
    if(action.textContent!==verb)action.textContent=verb;
-   label('callInfo',(c.target?'一对一':'多人')+(c.kind==='video'?'视频':'语音')+' · '+c.members.length+' 人');
+   const incoming=c.invited&&!this.joined&&!this.busy&&!elsewhere;
+   const caller=incoming&&c.members.find(member=>member.id===c.owner);
+   const kind=c.kind==='video'?'视频':'语音';
+   $('callPanel').classList.toggle('incoming',!!incoming);
+   $('callerAvatar').hidden=!incoming;
+   if(incoming){
+     label('callerAvatar',avatarInitial(caller?.nickname||'访'));
+     $('callerAvatar').style.backgroundColor=avatarColor(c.owner)
+   }
+   label('callInfo',incoming?caller?.nickname||'收到通话邀请':(c.target?'一对一':'多人')+kind+' · '+c.members.length+' 人');
+   $('callTime').hidden=!!incoming;
    label('callTime',Math.floor(elapsed/60)+':'+String(elapsed%60).padStart(2,'0'));
-   const caller=c.invited&&c.members.find(member=>member.id===c.owner);
-   const invite=caller?identityLabel(caller.nickname,caller.id)+' 邀请你通话':c.invited?'收到通话邀请':'等待加入';
+   const invite=incoming?'#'+c.owner.slice(0,8)+' · 邀请你'+kind+'通话':'等待加入';
    label('callState',problem||(elsewhere?'已在其他页面加入':waiting&&!this.busy?'正在等待对方加入':this.status||invite));
+   $('acceptCall').disabled=$('declineCall').disabled=!!this.declining;
+   const decline=$('declineCall').querySelector('span'),declineText=this.declining?'拒绝中…':'拒绝';
+   if(decline.textContent!==declineText)decline.textContent=declineText;
    $('acceptCall').hidden=elsewhere||this.joined||this.busy;
    $('declineCall').hidden=elsewhere||this.joined||this.busy||!c.invited;
    $('hangup').hidden=elsewhere||(!this.busy&&!this.joined&&c.owner!==this.self()?.id);
@@ -173,7 +185,7 @@ export class CallUI {
    await this.join()
  }
  async join(preferences){
-   if(this.busy||this.joined||!this.call||!this.canUseMic())return;
+   if(this.busy||this.declining||this.joined||!this.call||!this.canUseMic())return;
    const epoch=this.epoch,room=this.room(),call=this.call;
    const stale=()=>epoch!==this.epoch;
    this.busy=true;this.status='正在准备设备';this.draw();
@@ -617,7 +629,21 @@ export class CallUI {
      }
    }
  }
- async decline(){if(!this.call)return;try{await this.op('decline');await this.refresh()}catch(e){this.notice(e.message)}}
+ async decline(){
+   if(!this.call?.invited||this.joined||this.busy||this.declining)return;
+   const epoch=this.epoch;
+   this.declining=true;this.draw();
+   try{
+     await this.op('decline',{},AbortSignal.timeout(15000));
+     if(epoch!==this.epoch)return;
+     if(this.call.target)this.endLocally();
+     else await this.refresh()
+   }catch(e){
+     if(epoch===this.epoch)this.notice(e.name==='TimeoutError'?'拒绝请求超时，请重试':e.message)
+   }finally{
+     if(epoch===this.epoch){this.declining=false;this.draw()}
+   }
+ }
  release(room,callId,op,cap){
    const headers={'Content-Type':'application/json'};
    if(cap)headers['x-call-cap']=cap;
@@ -632,7 +658,7 @@ export class CallUI {
    if(c&&op)this.release(room,c.id,op,cap)
  }
  cleanup(){
-   this.epoch++;this.refreshTicket=null;this.cap=null;this.busy=false;this.connectedAt=undefined;
+   this.epoch++;this.declining=false;this.refreshTicket=null;this.cap=null;this.busy=false;this.connectedAt=undefined;
    this.flipping=false;this.syncing=false;this.recovering=false;this.again=false;this.focusedMember=null;
    this.exitFullscreen();this.fold(false);this.joined=false;
    for(const timer of [this.heart,this.expiry,this.subRetry,this.pubRetry])clearTimeout(timer);

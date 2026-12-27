@@ -1,12 +1,17 @@
 // Real Chromium, local static assets and controlled HTTP/WebSocket ordering.
-import {test} from 'node:test';
+import {after,test} from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 
 const message=(id,text)=>({id,text,created:100,authorId:'peer',nickname:'同学',kind:'text',mine:false});
+// Share only the browser process. Each test owns a separate storage and network context.
+let browser;
+after(()=>browser?.close());
 async function fixture(t,intercept=()=>false){
-  const browser=await chromium.launch();t.after(()=>browser.close());
-  const page=await browser.newPage({viewport:{width:320,height:640},reducedMotion:'reduce'});
+  if(!browser?.isConnected())browser=await chromium.launch();
+  const context=await browser.newContext({viewport:{width:320,height:640},reducedMotion:'reduce'});
+  t.after(()=>context.close());
+  const page=await context.newPage();
   page.setDefaultTimeout(6000);
   const sockets=[],errors=[],requests=[];
   page.on('pageerror',e=>errors.push(e.message));
@@ -1002,4 +1007,55 @@ test('earlier history keeps a failed cursor for manual retry without losing live
   assert.equal(await page.isVisible('#older'),false);
   assert.equal(await page.locator('#messageList article').count(),3);
   assert.equal(pages,2);
+});
+
+test('incoming calls identify namesakes and lock both actions until decline settles',async t=>{
+  const owner='abc12345-other',release=Promise.withResolvers();
+  const call={id:'incoming',kind:'video',target:'me',owner,invited:true,members:[{id:owner,nickname:'秋天的同学'.repeat(5)}]};
+  let declined=false;
+  const {page,requests}=await fixture(t,async(path,route)=>{
+    if(path.endsWith('/state'))await route.fulfill({json:{room:{id:'lobby',name:'公共大厅'},call}});
+    else if(path.endsWith('/call-decline')){
+      await release.promise;declined=true;
+      await route.fulfill({json:{}});
+    }else if(path.endsWith('/call-state'))await route.fulfill({json:{call:declined?null:call}});
+    else return false;
+    return true;
+  });
+  try{
+    for(const [width,height] of [[320,640],[560,320],[667,320],[1220,800]]){
+      await page.setViewportSize({width,height});
+      assert.ok(await page.locator('#callPanel').evaluate(panel=>{
+        const buttons=[...panel.querySelectorAll('#acceptCall,#declineCall')];
+        return panel.scrollWidth<=panel.clientWidth&&buttons.every(b=>{
+          const r=b.getBoundingClientRect();
+          return r.width>=92&&r.height>=44&&b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+        })
+      }));
+    }
+    assert.match(await page.textContent('#callState'),/#abc12345.*视频/);
+    assert.equal(await page.isVisible('#callTime'),false);
+    await page.click('#declineCall');
+    assert.ok(await page.isDisabled('#acceptCall')&&await page.isDisabled('#declineCall'));
+  }finally{release.resolve()}
+  await page.locator('#callPanel').waitFor({state:'hidden'});
+  assert.equal(requests.filter(p=>p.endsWith('/call-decline')).length,1);
+  assert.equal(requests.some(p=>p.endsWith('/call-join')),false);
+});
+
+test('a late decline cannot dismiss a replacement invitation or disable its actions',async t=>{
+  const {page}=await fixture(t);
+  const result=await page.evaluate(async()=>{
+    const {CallUI}=await import('/call.js');
+    const gate=Promise.withResolvers();
+    const ui=new CallUI({self:()=>({id:'me'}),room:()=>'lobby',post:()=>gate.promise});
+    clearInterval(ui.poll);
+    const invite={id:'first',kind:'video',owner:'alpha',target:'me',invited:true,members:[]};
+    await ui.refresh({call:invite});
+    const pending=ui.decline();
+    await ui.refresh({call:{...invite,id:'second',kind:'audio',owner:'bravo'}});
+    gate.resolve({});await pending;
+    return [ui.call?.id,document.querySelector('#callState').textContent,document.querySelector('#acceptCall').disabled];
+  });
+  assert.deepEqual(result,['second','#bravo · 邀请你语音通话',false]);
 });
