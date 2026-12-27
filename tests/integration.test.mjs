@@ -132,11 +132,30 @@ test('expired private authorization is rejected on HTTP and websocket heartbeats
 test('emoji touch swipe stays inside viewport and panel scrolls with a reduced keyboard viewport',async()=>{
  const ctx=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});const p=await ctx.newPage();try{
  await p.goto(base);await p.locator('#nickname').fill('表情检查');await p.locator('#entryForm button').click();await p.locator('#entry').waitFor({state:'hidden'});await p.locator('#emojiToggle').click();
- const cdp=await ctx.newCDPSession(p);async function swipe(){const b=await p.locator('#emojiPicker').boundingBox();await cdp.send('Input.synthesizeScrollGesture',{x:b.x+b.width/2,y:b.y+b.height*.7,yDistance:220,speed:500,gestureSourceType:'touch'});await p.waitForTimeout(400)}
- await swipe();let rect=await p.evaluate(()=>({scroll:scrollY,h:innerHeight,body:document.body.getBoundingClientRect().bottom,picker:document.getElementById('emojiPicker').getBoundingClientRect().top,top:document.querySelector('.topbar').getBoundingClientRect().bottom}));assert.ok(rect.scroll===0&&rect.body<=rect.h+1,JSON.stringify(rect));
- await p.setViewportSize({width:390,height:360});await p.waitForTimeout(200);await swipe();rect=await p.evaluate(()=>({scroll:scrollY,h:innerHeight,body:document.body.getBoundingClientRect().bottom,picker:document.getElementById('emojiPicker').getBoundingClientRect().top,top:document.querySelector('.topbar').getBoundingClientRect().bottom,overflow:getComputedStyle(document.getElementById('emojiPicker')).overflowY}));assert.ok(rect.scroll===0&&rect.body<=rect.h+1&&rect.picker>=rect.top-1,JSON.stringify(rect));assert.equal(rect.overflow,'auto');assert.ok(await p.locator('#emojiPicker').evaluate(e=>{e.scrollTop=e.scrollHeight;return e.scrollTop>0}),'emoji panel cannot scroll internally');
+ const cdp=await ctx.newCDPSession(p),grid=p.locator('#emojiGrid');
+ for(const height of [844,360]){
+   await p.setViewportSize({width:390,height});
+   await p.waitForFunction(()=>document.body.getBoundingClientRect().bottom<=innerHeight+1);
+   await grid.evaluate(el=>el.scrollTop=0);
+   const box=await grid.boundingBox();
+   for(let i=0;i<=6;i++){
+     await cdp.send('Input.dispatchTouchEvent',{
+       type:i?'touchMove':'touchStart',
+       touchPoints:[{x:box.x+box.width/2,y:box.y+box.height*(.85-i*.12)}],
+     });
+   }
+   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+   await p.waitForFunction(()=>document.getElementById('emojiGrid').scrollTop>0,null,{timeout:3000});
+   const rect=await p.evaluate(()=>({
+     scroll:scrollY,h:innerHeight,body:document.body.getBoundingClientRect().bottom,
+     picker:document.getElementById('emojiPicker').getBoundingClientRect().top,
+     header:document.querySelector('.topbar').getBoundingClientRect().bottom,
+     tabs:document.getElementById('emojiCategories').getBoundingClientRect().top,
+   }));
+   assert.ok(rect.scroll===0&&rect.body<=rect.h+1&&rect.picker>=rect.header-1&&rect.tabs>=rect.picker,JSON.stringify(rect));
+ }
  // Picker uses bundled reference images while preserving Unicode text for cross-client transport.
- await p.setViewportSize({width:390,height:844});await p.locator('#emojiPicker button').first().click();assert.equal(await p.locator('#messageText').inputValue(),'😀');await p.locator('#composer').evaluate(e=>e.requestSubmit());await p.locator('.message.mine .inline-emoji').last().waitFor();assert.equal(await p.locator('.message.mine .inline-emoji').last().getAttribute('alt'),'😀');
+ await p.setViewportSize({width:390,height:844});await grid.getByRole('button',{name:'插入表情 😀',exact:true}).click();assert.equal(await p.locator('#messageText').inputValue(),'😀');await p.locator('#composer').evaluate(e=>e.requestSubmit());await p.locator('.message.mine .inline-emoji').last().waitFor();assert.equal(await p.locator('.message.mine .inline-emoji').last().getAttribute('alt'),'😀');
  }finally{await ctx.close()}
 });
 
