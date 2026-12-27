@@ -617,3 +617,66 @@ test('video focus follows a member across subscriber rebuilds and clears on depa
   await page.evaluate(()=>window.groupCall.cleanup());
   assert.equal(await page.locator('#videos figure').count(),0);
 });
+
+test('group video keeps controls clear of the picture and the fallback fullscreen covers navigation',async t=>{
+  const page=await groupVideo(t);
+  await page.evaluate(()=>{
+    const panel=document.querySelector('#callPanel');
+    panel.requestFullscreen=()=>Promise.reject(new Error('unavailable'));
+    window.groupCall.local.addTrack(new AudioContext().createMediaStreamDestination().stream.getAudioTracks()[0]);
+    window.groupCall.pub={connectionState:'connected'};
+    window.groupCall.draw();
+  });
+  await page.click('#camera');
+  const off=page.locator('#localVideo .camera-off');
+  assert.equal(await off.isVisible(),true);
+  assert.match(await off.textContent(),/摄像头已关闭/);
+  const hangup=await page.locator('#hangup').boundingBox();
+  const mute=await page.locator('#mute').boundingBox();
+  assert.ok(hangup.height>=44&&hangup.y-mute.y<=52);
+  await page.click('#camera');
+  assert.equal(await off.isVisible(),false);
+  await page.click('#peer-two .focus-video');
+  await page.click('#callFullscreen');
+  for(const viewport of [{width:720,height:340},{width:390,height:844},{width:1200,height:760}]){
+    await page.setViewportSize(viewport);
+    assert.ok(await page.evaluate(()=>{
+      const panel=document.querySelector('#callPanel'),grid=document.querySelector('#videos');
+      const box=selector=>panel.querySelector(selector).getBoundingClientRect();
+      return panel.contains(document.elementFromPoint(44,44))&&grid.scrollHeight<=grid.clientHeight+1&&
+        box('.focused video').bottom<=box('.focused button').top&&box('#hangup').bottom<=innerHeight&&
+        box('.focused video').height>innerHeight*.45;
+    }),JSON.stringify(viewport));
+    assert.equal(await page.locator('#videos figure:visible').count(),1);
+    assert.equal(await page.locator('#videos video').count(),3);
+  }
+  await page.click('#peer-two .focus-video');
+  assert.equal(await page.locator('#videos figure:visible').count(),3);
+});
+
+test('sharing hides the local camera tile without detaching its media',async t=>{
+  const page=await groupVideo(t);
+  await page.evaluate(()=>{
+    const ui=window.groupCall;
+    ui.display=document.createElement('canvas').captureStream().getVideoTracks()[0];
+    ui.draw();
+  });
+  assert.equal(await page.isVisible('#localVideo'),false);
+  assert.equal(await page.locator('#localVideo video').evaluate(el=>el.srcObject.active),true);
+  assert.equal(await page.textContent('#callShare'),'停止共享');
+});
+
+test('eight video tiles scroll without shrinking their pictures under the controls',async t=>{
+  const page=await groupVideo(t);
+  await page.evaluate(()=>window.setPeers(['one','two','three','four','five','six','seven']));
+  for(const viewport of [{width:320,height:640},{width:724,height:366}]){
+    await page.setViewportSize(viewport);
+    assert.ok(await page.evaluate(()=>{
+      const grid=document.querySelector('#videos');
+      const rect=s=>document.querySelector(s).getBoundingClientRect();
+      return grid.clientHeight>100&&grid.scrollHeight>grid.clientHeight&&
+        rect('#peer-seven video').height>=70&&rect('#callState').bottom<=rect('#mute').top&&
+        rect('#hangup').bottom<=innerHeight;
+    }),JSON.stringify(viewport));
+  }
+});

@@ -157,7 +157,7 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
     box-shadow:var(--panel-shadow);overflow:clip
   }
   .shell main{height:auto}
-  .shell main:has(.call-panel.is-fullscreen){overflow:visible}
+  .shell main:has(.call-panel.is-fullscreen){overflow:visible;z-index:80}
   #sidebar{position:static;width:auto;max-width:none;max-height:none;min-height:0;visibility:visible;opacity:1;transform:none;pointer-events:auto;z-index:1;padding:22px 16px 16px;transition:none}
   #menuToggle,#drawerBackdrop{display:none}
   .topbar{padding-inline:clamp(18px,2vw,30px);gap:14px;background:var(--glass)}
@@ -257,7 +257,6 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
 #callRetry{color:var(--green);background:var(--soft)}
 .call-panel #videos figure{display:flex;flex-direction:column;gap:4px}
 .call-panel #videos figcaption{color:var(--muted);padding:0 4px;font-size:12px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-.call-panel[data-kind=video] #videos video{aspect-ratio:16/9;object-fit:contain;background:#10191e}
 .call-panel.is-fullscreen #videos{align-content:safe center}
 #callInfo{font-size:15px;line-height:1.5}
 #callState{color:var(--muted);font-size:12px;margin-top:2px}
@@ -683,12 +682,70 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
 /* Keep the other streams playing when reading a shared screen. */
 #callLatency[data-limited=true]{color:var(--ink);background:var(--other);border-radius:10px;padding:4px 8px}
 #callShare[aria-pressed=true]{background:#b63247;color:white}
-.call-panel.sharing #localVideo{display:none}
+.call-panel.sharing #videos #localVideo{display:none}
 .call-panel.sharing #callState::before{content:"正在共享屏幕 · ";color:var(--green);font-weight:650}
-.call-panel #videos figure{position:relative}
-#videos .focus-video{position:absolute;inset:9px 9px auto auto;border-radius:14px;background:#0b191dd9;color:#fff;border:1px solid #ffffff32;font-size:12px;padding:7px 12px;min-height:34px}
-#videos .focus-video[aria-pressed=true]{background:#a0f1d6;color:#102d28}
-.call-panel #videos figure.focused{grid-column:1/-1;order:-1}
-.call-panel #videos figure.focused video{height:clamp(180px,43dvh,520px);max-height:none;aspect-ratio:auto}
-.call-panel.is-fullscreen #videos figure.focused video{height:calc(100dvh - 200px)}
 .call-panel.is-folded #callShare[aria-pressed=false]{display:none}
+
+/* Keep the participant controls outside the shared image. */
+.call-panel[data-kind=video]:not(.is-folded) #videos:not(:empty){margin-top:8px;align-items:stretch;grid-auto-rows:max-content}
+.call-panel[data-kind=video] #videos figure{
+ display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:1fr 42px;
+ gap:0;align-items:center;background:var(--other);border-radius:17px;overflow:hidden
+}
+.call-panel[data-kind=video] #videos video{
+ grid-column:1/-1;grid-row:1;display:block;aspect-ratio:16/9;border-radius:0;min-height:0;height:100%;
+ background:linear-gradient(145deg,#1d4142,#14292e);object-fit:contain
+}
+.call-panel[data-kind=video] #videos figcaption{grid-area:2/1;padding:6px 4px 6px 10px;line-height:20px;font-weight:550}
+#videos .focus-video{
+ grid-area:2/2;margin:0 3px;min-height:42px;padding:6px 10px;border-radius:12px;
+ background:transparent;color:var(--green);font-size:12px;font-weight:650
+}
+#videos .focus-video:is(:hover,:focus-visible,[aria-pressed=true]){background:var(--soft)}
+.call-panel[data-kind=video] #videos:has(.focused){grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);align-content:stretch}
+.call-panel #videos:has(.focused) figure:not(.focused){display:none}
+.call-panel #videos figure.focused{grid-template-rows:minmax(0,1fr) auto;min-height:0}
+.call-panel #videos figure.focused video{max-height:none;aspect-ratio:auto}
+.call-panel:not(.is-fullscreen,.is-folded) #videos:has(.focused){height:clamp(220px,47dvh,420px)}
+#localVideo .camera-off{
+ display:grid;place-content:center;justify-items:center;gap:6px;grid-area:1/1/2/-1;align-self:stretch;
+ background:linear-gradient(135deg,#234c4a,#163239);color:#d4f5ec;font-size:12px;min-height:0
+}
+.camera-off svg{width:24px;height:24px;color:#89e2cf}
+.camera-off .off-slash{visibility:visible}
+#localVideo:has(.camera-off:not([hidden])) video{visibility:hidden}
+.call-panel.is-fullscreen{
+ --ink:#eefaf8;--green:#84e8cf;--muted:#b1cbc9;--accent:#75e5cb;--accent-ink:#0d3532;
+ --other:#233c41;--soft:#2a504f;--danger:#ffb5b9;--focus:#84e8cf;
+ background:linear-gradient(165deg,#183938,#102529 52%,#0c1b20);color:var(--ink);border:0
+}
+.call-panel.is-fullscreen .controls{border:0;background:transparent}
+.call-panel.is-fullscreen .call-panel-heading,.call-panel.is-fullscreen .controls{
+ width:100%;max-width:1080px;align-self:center
+}
+.call-panel.is-fullscreen #videos{grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
+@media(max-width:700px){
+ .call-panel[data-kind=video]:not(.is-folded) .call-control{flex:1 1 29%;min-width:0;padding:6px 2px;font-size:12px;gap:3px}
+ .call-panel[data-kind=video] .call-control svg{width:19px;height:19px}
+ .call-panel.is-fullscreen #videos{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))}
+}
+@media(max-height:480px) and (min-width:510px){
+ .call-panel[data-kind=video]:not(.is-folded) .call-control{flex:1;flex-direction:column;padding:4px 0;font-size:11px;gap:1px}
+ .call-panel.is-fullscreen{padding-block:calc(4px + env(safe-area-inset-top)) calc(5px + env(safe-area-inset-bottom))}
+ .call-panel.is-fullscreen .controls{margin-top:2px;padding-top:4px}
+ .call-panel[data-kind=video]:not(.is-fullscreen,.is-folded):has(#videos figure){
+  display:grid;grid-template-columns:minmax(0,1fr) clamp(228px,36%,310px);
+  grid-template-rows:auto minmax(105px,1fr);column-gap:10px;padding:6px;min-height:172px
+ }
+ .call-panel[data-kind=video]:not(.is-fullscreen,.is-folded) #videos:not(:empty){
+  grid-column:1;grid-row:1/3;margin:0;grid-template-columns:repeat(auto-fit,minmax(min(132px,100%),1fr))
+ }
+ .call-panel[data-kind=video]:not(.is-fullscreen,.is-folded) #videos:has(.focused){height:auto;grid-template-columns:1fr}
+ .call-panel[data-kind=video]:not(.is-fullscreen,.is-folded):has(#videos figure) .call-panel-heading{gap:6px;padding:0}
+ .call-panel[data-kind=video]:not(.is-fullscreen,.is-folded) :is(.call-live-dot,#callLatency){display:none}
+ .call-panel[data-kind=video]:not(.is-fullscreen,.is-folded) #callInfo{font-size:13px}
+ .call-panel[data-kind=video]:not(.is-fullscreen,.is-folded):has(#videos figure) .controls{
+  gap:4px;border:0;padding:0;margin:4px 0 0;align-self:center
+ }
+ .call-panel[data-kind=video]:not(.is-fullscreen,.is-folded) .call-control{flex:1 1 29%}
+}

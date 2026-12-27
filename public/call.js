@@ -114,7 +114,11 @@ export class CallUI {
      button.setAttribute('aria-pressed',String(enabled));
      const span=button.querySelector('span:last-child'),value=name+(!available?'断开':enabled?'开':'关');
      button.title=available?(enabled?'关闭':'打开')+name:value;
-     if(span.textContent!==value)span.textContent=value
+     if(span.textContent!==value)span.textContent=value;
+     if(id==='camera'&&$('cameraOff')){
+       $('cameraOff').hidden=enabled;
+       label('cameraOffText',available?'摄像头已关闭':'摄像头已断开')
+     }
    }
  }
  draw(){
@@ -375,7 +379,19 @@ export class CallUI {
      if(this.beating===controller)this.beating=null
    }
  }
- localView(){if(this.call.kind==='audio')return;const v=document.createElement('video');v.autoplay=true;v.muted=true;v.playsInline=true;v.srcObject=this.local;const f=document.createElement('figure'),cap=document.createElement('figcaption');cap.textContent=identityLabel(this.self().nickname,this.self().id)+'（我）';f.append(v,cap);f.id='localVideo';$('videos').append(f)}
+ localView(){
+   if(this.call.kind==='audio')return;
+   const video=document.createElement('video'),figure=document.createElement('figure');
+   video.autoplay=true;video.muted=true;video.playsInline=true;video.srcObject=this.local;
+   const cap=document.createElement('figcaption');
+   cap.textContent=identityLabel(this.self().nickname,this.self().id)+'（我）';
+   const off=document.createElement('div'),text=document.createElement('span');
+   off.id='cameraOff';off.className='camera-off';off.hidden=true;
+   text.id='cameraOffText';
+   off.append($('camera').querySelector('svg').cloneNode(true),text);
+   figure.id='localVideo';figure.append(video,off,cap);
+   $('videos').append(figure)
+ }
  closeSubscriber(){
    this.closePC('sub');
    for(const [id,stream] of this.streams){
