@@ -2,36 +2,40 @@ package com.lyrnox.qingliao.feature.media
 
 import android.widget.Toast
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.lyrnox.qingliao.core.ui.LoadingState
+import com.lyrnox.qingliao.feature.chat.ui.ChatIcons
 
 /** 查看器 UI 展示模型（与控制器/数据层解耦，便于预览与测试）。 */
 data class MediaViewerUiModel(
@@ -45,10 +49,7 @@ data class MediaViewerUiModel(
     val failureTitle: String = "媒体加载失败",
 )
 
-/**
- * 全屏媒体查看器 UI：黑底、图片双指缩放/双击放大、视频内嵌播放、语音播放/停止、文件保存。
- * 顶部固定 48dp 关闭/保存/分享按钮；加载失败显示“重试”。
- */
+/** 顶栏独立于预览区，放大、横屏和加载失败时均可关闭。 */
 @Composable
 fun MediaViewerScreen(
     model: MediaViewerUiModel,
@@ -76,157 +77,65 @@ fun MediaViewerScreen(
         onConsumeError()
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color.Black)
-            .safeDrawingPadding(),
-    ) {
-        when (val load = state.load) {
-            MediaLoadState.Loading -> {
-                CircularProgressIndicator(
-                    color = Color.White,
-                    modifier = Modifier.align(Alignment.Center),
-                )
-            }
-
-            is MediaLoadState.Failed -> {
-                ErrorPane(
-                    title = load.message,
-                    onRetry = onRetry,
-                    onSave = null,
-                    modifier = Modifier.align(Alignment.Center),
-                )
-            }
-
-            is MediaLoadState.Ready -> {
-                when (model.kind) {
-                    MediaKinds.IMAGE -> when (image) {
-                        null -> CircularProgressIndicator(
-                            color = Color.White,
-                            modifier = Modifier.align(Alignment.Center),
-                        )
-
-                        is ImageLoadResult.Success -> ImageViewerPane(
-                            bitmap = image.bitmap.asImageBitmap(),
-                            modifier = Modifier.fillMaxSize(),
-                        )
-
-                        is ImageLoadResult.Failure -> ErrorPane(
-                            title = "图片加载失败",
-                            onRetry = onRetry,
-                            onSave = onSave,
-                            modifier = Modifier.align(Alignment.Center),
-                        )
-                    }
-
-                    MediaKinds.VIDEO -> VideoPlayer(
-                        file = load.file,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-
-                    MediaKinds.AUDIO -> AudioPane(
-                        controller = audioController,
-                        roomId = model.roomId,
-                        messageId = model.messageId,
-                        durationSeconds = model.durationSeconds,
-                        modifier = Modifier.align(Alignment.Center),
-                    )
-
-                    else -> FilePane(
-                        model = model,
-                        onSave = onSave,
-                        modifier = Modifier.align(Alignment.Center),
-                    )
-                }
-            }
-        }
-
+    val colors = MaterialTheme.colorScheme
+    val kind = when (model.kind) {
+        MediaKinds.IMAGE -> "图片"
+        MediaKinds.VIDEO -> "视频"
+        MediaKinds.AUDIO -> "语音"
+        else -> "文件"
+    }
+    val detail = if (model.size > 0) "$kind · ${formatByteSize(model.size)}" else kind
+    Column(modifier.fillMaxSize().background(colors.surface).safeDrawingPadding()) {
         Row(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .fillMaxWidth()
-                .background(Color.Black.copy(alpha = 0.35f))
-                .padding(horizontal = 4.dp, vertical = 4.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ViewerActionButton(label = "✕", description = "关闭媒体", onClick = onClose)
-            Text(
-                text = model.filename,
-                color = Color.White,
-                fontSize = 14.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 4.dp),
-            )
+            ViewerAction(ChatIcons.Close, "关闭媒体", onClose)
+            Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
+                Text(model.filename, style = MaterialTheme.typography.titleSmall, color = colors.onSurface,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(detail, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             if (state.load is MediaLoadState.Ready) {
-                ViewerActionButton(
-                    label = if (state.saving) "…" else "保存",
-                    description = if (state.saving) "正在保存" else "保存到本地",
-                    enabled = !state.saving,
-                    onClick = onSave,
-                )
-                ViewerActionButton(
-                    label = if (state.sharing) "…" else "分享",
-                    description = if (state.sharing) "正在分享" else "分享",
-                    enabled = !state.sharing,
-                    onClick = onShare,
-                )
+                ViewerAction(ChatIcons.Save, if (state.saving) "正在保存" else "保存到本地", onSave, state.saving)
+                ViewerAction(ChatIcons.Share, if (state.sharing) "正在分享" else "分享", onShare, state.sharing)
             }
         }
-    }
-}
-
-@Composable
-private fun ViewerActionButton(
-    label: String,
-    description: String,
-    onClick: () -> Unit,
-    enabled: Boolean = true,
-) {
-    Box(
-        modifier = Modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .semantics { contentDescription = description }
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 10.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            color = if (enabled) Color.White else Color.White.copy(alpha = 0.5f),
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Medium,
-        )
-    }
-}
-
-@Composable
-private fun ErrorPane(
-    title: String,
-    onRetry: () -> Unit,
-    onSave: (() -> Unit)?,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier.padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            text = title,
-            color = Color.White,
-            fontSize = 16.sp,
-        )
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = onRetry) {
-                Text("重试", color = Color.White)
-            }
-            if (onSave != null) {
-                TextButton(onClick = onSave) {
-                    Text("保存到本地", color = Color.White)
+        Box(
+            Modifier.weight(1f).fillMaxWidth().background(colors.background),
+            contentAlignment = Alignment.Center,
+        ) {
+            when (val load = state.load) {
+                MediaLoadState.Loading -> LoadingState("正在加载$kind")
+                is MediaLoadState.Failed -> ViewerCard(ChatIcons.Error, load.message) {
+                    Button(onClick = onRetry) { Text("重试") }
+                }
+                is MediaLoadState.Ready -> when (model.kind) {
+                    MediaKinds.IMAGE -> when (image) {
+                        null -> LoadingState("正在打开图片")
+                        is ImageLoadResult.Success -> ImageViewerPane(image.bitmap.asImageBitmap())
+                        is ImageLoadResult.Failure -> ViewerCard(ChatIcons.Image, "无法预览图片") {
+                            Text("可从右上角保存原图", style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant)
+                            Button(onClick = onRetry) { Text("重试") }
+                        }
+                    }
+                    MediaKinds.VIDEO -> VideoPlayer(file = load.file, modifier = Modifier.fillMaxSize())
+                    MediaKinds.AUDIO -> ViewerCard(ChatIcons.Mic, model.filename) {
+                        if (audioController != null) VoiceMessageButton(
+                            controller = audioController,
+                            roomId = model.roomId,
+                            messageId = model.messageId,
+                            durationSeconds = model.durationSeconds,
+                            tint = colors.onSurface,
+                        )
+                    }
+                    else -> ViewerCard(ChatIcons.File, model.filename) {
+                        Button(onClick = onSave, enabled = !state.saving) {
+                            Text(if (state.saving) "正在保存" else "保存到本地")
+                        }
+                    }
                 }
             }
         }
@@ -234,63 +143,33 @@ private fun ErrorPane(
 }
 
 @Composable
-private fun AudioPane(
-    controller: VoicePlaybackController?,
-    roomId: String,
-    messageId: String,
-    durationSeconds: Double,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier.padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+private fun ViewerAction(icon: ImageVector, description: String, onClick: () -> Unit, busy: Boolean = false) {
+    IconButton(
+        onClick = onClick,
+        enabled = !busy,
+        modifier = Modifier.size(48.dp).semantics { contentDescription = description },
     ) {
-        Text(
-            text = "语音",
-            color = Color.White,
-            fontSize = 16.sp,
-        )
-        Spacer(Modifier.height(12.dp))
-        if (controller != null) {
-            VoiceMessageButton(
-                controller = controller,
-                roomId = roomId,
-                messageId = messageId,
-                durationSeconds = durationSeconds,
-                tint = Color.White,
-            )
-        }
+        if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        else Icon(icon, null, tint = MaterialTheme.colorScheme.onSurface)
     }
 }
 
 @Composable
-private fun FilePane(
-    model: MediaViewerUiModel,
-    onSave: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier.padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            text = model.filename,
-            color = Color.White,
-            fontSize = 16.sp,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (model.size > 0L) {
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = formatByteSize(model.size),
-                color = Color.White.copy(alpha = 0.75f),
-                fontSize = 13.sp,
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-        TextButton(onClick = onSave) {
-            Text("保存到本地", color = Color.White)
+private fun ViewerCard(icon: ImageVector, title: String, actions: @Composable () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.widthIn(max = 400.dp).verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Surface(shape = RoundedCornerShape(24.dp), color = colors.surface) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(icon, null, tint = colors.onPrimaryContainer, modifier = Modifier.size(52.dp)
+                    .background(colors.primaryContainer, RoundedCornerShape(17.dp)).padding(12.dp))
+                Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
+                    color = colors.onSurface, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                actions()
+            }
         }
     }
 }

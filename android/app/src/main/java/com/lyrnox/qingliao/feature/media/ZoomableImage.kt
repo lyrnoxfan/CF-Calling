@@ -1,6 +1,5 @@
 package com.lyrnox.qingliao.feature.media
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
@@ -15,7 +14,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -102,7 +100,7 @@ fun ZoomableImage(
     }
 }
 
-/** 纯黑背景的图片查看器主体（供 MediaViewer 使用）。 */
+/** 沿用查看器背景的图片查看区（供 MediaViewer 使用）。 */
 @Composable
 fun ImageViewerPane(
     bitmap: ImageBitmap,
@@ -111,8 +109,7 @@ fun ImageViewerPane(
 ) {
     Box(
         modifier = modifier
-            .fillMaxSize()
-            .background(Color.Black),
+            .fillMaxSize(),
         contentAlignment = Alignment.Center,
     ) {
         ZoomableImage(
