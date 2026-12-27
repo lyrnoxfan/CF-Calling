@@ -68,7 +68,7 @@ function identity(){
   $('profileId').textContent=label+' · #'+self.id.slice(0,8);
   sessionId=self.id; $('identity').textContent=identityLabel(self.nickname,self.id)+' · '+label+'会话';$('nickname').value=self.nickname }
 function newEl(tag,cls,value){const e=document.createElement(tag);if(cls)e.className=cls;if(value!==undefined)e.textContent=value;return e}
-async function mediaURL(m){const rid=room;return (await api(`/api/r/${rid}/download/${m.id}`)).url}
+async function mediaURL(m,signal){return (await api(`/api/r/${room}/download/${m.id}`,{signal})).url}
 function localDay(value){const d=new Date(value);return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`}
 function dayLabel(value){const d=new Date(value),today=new Date(),yesterday=new Date();yesterday.setDate(today.getDate()-1);if(localDay(d)===localDay(today))return '今天';if(localDay(d)===localDay(yesterday))return '昨天';return new Intl.DateTimeFormat('zh-CN',{year:d.getFullYear()===today.getFullYear()?undefined:'numeric',month:'long',day:'numeric'}).format(d)}
 function messageKey(m){return JSON.stringify([m.id,m.authorId,m.nickname,m.created,m.kind,m.deleted,m.text,m.filename,m.size,m.duration,m.mine])}
@@ -130,15 +130,58 @@ function preparePreview(article,el,m){
   if(previewObserver){previews.set(article,load);previewObserver.observe(article)}else load();
   return status;
 }
-async function openMedia(article,m){
-  try{
-    const src=await mediaURL(m);
-    if(!article.isConnected)return;
-    const video=m.kind==='video';
-    $('fullVideo').hidden=!video;$('fullImage').hidden=video;
-    $(video?'fullVideo':'fullImage').src=src;$('lightbox').showModal();
-  }catch(error){if(article.isConnected)notice(error.message)}
+let viewing=null;
+function clearMedia(){
+  viewing?.abort();
+  viewing=null;
+  const el=$('mediaStage').firstElementChild;
+  if(el){
+    el.pause?.();el.removeAttribute('src');el.load?.();el.remove()
+  }
+  $('mediaName').textContent=$('mediaAuthor').textContent='';
+  $('retryMedia').onclick=null
 }
+async function openMedia(article,m){
+  if(!article.isConnected)return;
+  clearMedia();
+  const task=viewing=new AbortController(),dialog=$('lightbox');
+  task.messageId=m.id;
+  const current=()=>viewing===task&&dialog.open;
+  const video=m.kind==='video',kind=video?'视频':'图片';
+  const el=document.createElement(video?'video':'img');
+  el.id=video?'fullVideo':'fullImage';
+  if(video){
+    article.querySelector('video')?.pause();
+    el.controls=true;el.playsInline=true
+  }else el.alt=m.filename||'放大的聊天图片';
+  function show(phase){
+    dialog.dataset.phase=$('mediaFeedback').dataset.phase=phase;
+    $('mediaFeedback').hidden=phase==='ready';
+    $('mediaStatus').textContent=phase==='ready'?'':phase==='error'?kind+'加载失败':'正在加载'+kind+'…';
+    $('retryMedia').hidden=phase!=='error';
+    el.hidden=phase!=='ready'
+  }
+  $('mediaName').textContent=m.filename||kind;
+  $('mediaAuthor').textContent=messageLabel(m);
+  $('retryMedia').onclick=()=>openMedia(article,m);
+  $('mediaStage').append(el);
+  show('loading');
+  if(!dialog.open)dialog.showModal();
+  else $('closeLightbox').focus();
+  el.onerror=()=>{if(current())show('error')};
+  el.onload=()=>{if(current())show('ready')};
+  const timeout=setTimeout(()=>task.abort(),15000);
+  try{
+    const url=await mediaURL(m,task.signal);
+    if(!current())return;
+    el.src=url;
+    // Some mobile browsers need a tap on the controls before fetching metadata.
+    if(video)show('ready')
+  }catch{if(current())show('error')}
+  finally{clearTimeout(timeout)}
+}
+$('closeLightbox').onclick=()=>$('lightbox').close();
+$('lightbox').addEventListener('close',()=>{if(!$('lightbox').open)clearMedia()});
 function renderText(bubble,text){
   const quote=splitQuote(text);
   if(!quote){renderTextWithEmoji(bubble,text);return}
@@ -272,6 +315,7 @@ function mergeMessage(m){
     const article=renderedMessages.get(m.id)?.node;
     if(article)previewObserver?.unobserve(article);
     m={...m,deleted:1,text:null,filename:null,mime:null,duration:null,size:null};
+    if(viewing?.messageId===m.id)$('lightbox').close();
     if(forwarding?.id===m.id)$('forwardDialog').close();
     if(replying?.id===m.id)clearReply();
     if(menuMessage?.id===m.id)closeMessageMenu();
@@ -519,6 +563,7 @@ async function enter(){
   }finally{clearTimeout(timeout);if(entryRequest===task)entryRequest=null}
 }
 function clearConversationView(){
+    $('lightbox').close();
     previewObserver?.disconnect();
     messages.clear();renderedMessages.clear();renderedDividers.clear();announcedMessages.clear();renderedOrder=[];
     $('messageList').replaceChildren();$('pending').replaceChildren();$('messageAnnouncements').textContent='';
@@ -775,7 +820,6 @@ $('unread').onclick=()=>{
   if(matchMedia('(prefers-reduced-motion: reduce)').matches){bottom();return}
   list.scrollTo({top:list.scrollHeight,behavior:'smooth'})
 };
-$('closeLightbox').onclick=()=>{$('lightbox').close();$('fullImage').removeAttribute('src')};
 $('composer').onsubmit=ev=>{ev.preventDefault();const typed=$('messageText').value.trim();if(!typed)return;if(restoringReply){notice('引用正在同步，可取消引用后直接发送');return}const value=replying?quoteOf(replying)+typed:typed;if(value.length>4000){notice('引用和消息合计不能超过 4000 字，请缩短后发送');return}clearReply();
   outbox.enqueue(room,value);
   $('messageText').value='';$('messageText').oninput();bottom()
@@ -1056,4 +1100,4 @@ $('entry').addEventListener('cancel',event=>{if(!self)event.preventDefault()});
 $('renameMobile').onclick=()=> $('rename').click();
 
 function syncViewport(){const viewport=window.visualViewport;const root=document.documentElement;root.style.setProperty('--app-height',`${viewport?.height||window.innerHeight}px`);root.style.setProperty('--viewport-top',`${viewport?.offsetTop||0}px`);root.style.setProperty('--header-height',`${document.querySelector('.topbar').getBoundingClientRect().height}px`)}
-syncViewport();window.addEventListener('resize',syncViewport);window.visualViewport?.addEventListener('resize',syncViewport);window.visualViewport?.addEventListener('scroll',syncViewport);$('lightbox').addEventListener('close',()=>{$('fullVideo').pause();$('fullVideo').removeAttribute('src');$('fullVideo').load();$('fullImage').removeAttribute('src')});
+syncViewport();window.addEventListener('resize',syncViewport);window.visualViewport?.addEventListener('resize',syncViewport);window.visualViewport?.addEventListener('scroll',syncViewport);

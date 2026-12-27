@@ -1059,3 +1059,50 @@ test('a late decline cannot dismiss a replacement invitation or disable its acti
   });
   assert.deepEqual(result,['second','#bravo · 邀请你语音通话',false]);
 });
+
+test('a deletion closes the enlarged attachment and clears its source',async t=>{
+  const {page,sockets}=await fixture(t,async(path,route)=>{
+    if(path.endsWith('/history'))await route.fulfill({json:{messages:[{...message('photo',null),kind:'image',filename:'朋友的照片.png'}]}});
+    else if(path.includes('/download/'))await route.fulfill({json:{url:'/emoji-ref/000.png'}});
+    else return false;
+    return true;
+  });
+  await page.click('img.media-image');
+  await page.waitForFunction(()=>document.querySelector('#fullImage').naturalWidth>0);
+  sockets[0].send(JSON.stringify({type:'deleted',id:'photo'}));
+  await page.getByText('消息已删除').waitFor();
+  await page.locator('#lightbox').waitFor({state:'hidden',timeout:1500});
+  await page.waitForFunction(()=>!document.querySelector('#fullImage'));
+});
+
+test('the enlarged preview can be dismissed during loading and retried with a fresh ticket',async t=>{
+  const gate=Promise.withResolvers(),started=Promise.withResolvers();
+  let tickets=0;
+  const {page}=await fixture(t,async(path,route)=>{
+    if(path.endsWith('/history'))await route.fulfill({json:{messages:[{...message('photo',null),kind:'image',filename:'旅途'.repeat(32)+'.png'}]}});
+    else if(path.includes('/download/')){
+      const n=++tickets;
+      if(n===2){started.resolve();await gate.promise}
+      await route.fulfill({json:{url:n===3?'/broken.png':'/emoji-ref/000.png'}});
+    }else return false;
+    return true;
+  });
+  await page.route('**/broken.png',route=>route.fulfill({contentType:'image/png',body:'bad image'}));
+  try{
+    await page.click('img.media-image');
+    await page.locator('#lightbox[data-phase=loading]').waitFor();
+    await started.promise;
+    await page.keyboard.press('Escape');
+    await page.locator('#lightbox').waitFor({state:'hidden'});
+    await page.click('img.media-image');
+    await page.locator('#retryMedia').waitFor();
+  }finally{gate.resolve()}
+  await page.click('#retryMedia');
+  await page.locator('#lightbox[data-phase=ready]').waitFor();
+  assert.equal(tickets,4);
+  assert.ok(await page.locator('#lightbox').evaluate(dialog=>{
+    const image=dialog.querySelector('img').getBoundingClientRect();
+    const close=dialog.querySelector('button').getBoundingClientRect();
+    return dialog.scrollWidth<=dialog.clientWidth&&image.top>=close.bottom&&image.bottom<=innerHeight
+  }));
+});

@@ -881,3 +881,24 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
  .room-dialog label,.room-dialog p,.room-dialog .dialog-actions{margin-top:8px}
  .room-dialog input{min-height:42px;padding-block:8px}
 }
+
+/* Let the media size the dialog. Keep its title and close button above the picture. */
+.lightbox-dialog{
+ max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);padding:10px;
+ border-radius:var(--radius-card);box-shadow:var(--shadow);color:var(--ink)
+}
+.media-heading{
+ display:flex;align-items:center;gap:12px;contain:inline-size;min-width:min(300px,100vw - 36px);
+ margin-bottom:10px;padding-left:6px;text-align:start
+}
+.media-heading>div{flex:1;min-width:0;display:grid;gap:3px}
+.media-heading :is(strong,span){white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#mediaName{font-size:15px;font-weight:650}
+#mediaAuthor{font-size:12px;color:var(--muted)}
+#closeLightbox{width:44px;height:44px;flex:none;background:var(--other);color:var(--ink);border-radius:var(--radius-control)}
+#mediaStage :is(img,video){
+ max-width:calc(100vw - 36px);max-height:calc(100dvh - 94px);
+ margin:auto;object-fit:contain;border-radius:14px
+}
+#mediaFeedback{min-height:min(160px,40dvh)}
+#retryMedia{min-height:44px}
