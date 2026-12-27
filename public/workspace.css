@@ -735,6 +735,9 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
 @media(max-width:540px){
  #uploadStatus,#recorder{gap:8px;padding:9px 10px 9px 12px;flex-wrap:wrap}
  #uploadStatus .upload-symbol{display:none}
+ #uploadStatus[data-phase=error] .upload-info{flex-basis:100%}
+ #uploadStatus[data-phase=error] .upload-actions{width:100%}
+ #uploadStatus[data-phase=error] button{flex:1;min-height:44px}
  .upload-info{flex-basis:130px}
  .upload-actions,.record-actions{margin-inline-start:auto}
  #recorder[data-phase=preview] #recordPreview{flex:1 0 100%;width:100%;max-width:none;order:2}

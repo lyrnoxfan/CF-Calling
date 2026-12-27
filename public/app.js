@@ -310,6 +310,10 @@ function postText(rid,text,clientId){
 const outbox=createOutbox({send:postText,container:$('pending'),delivered:m=>putMessage(m,{announce:true})});
 function mergeMessage(m){
   outbox.acknowledge(m);
+  // A broadcast or history page can confirm the send even if the HTTP reply was lost.
+  if(uploadTask&&m.mine&&uploadTask.room===room&&m.client_id===uploadTask.clientId){
+    uploadTask=null;hideUpload()
+  }
   if(messages.get(m.id)?.deleted&&!m.deleted)return null;
   if(pendingDeletes.delete(m.id)||m.deleted){
     const article=renderedMessages.get(m.id)?.node;
@@ -847,7 +851,8 @@ function paintUpload(task,phase,message,percent){
   const failed=phase==='error',bar=$('uploadProgress');
   $('uploadStatus').dataset.phase=phase;
   $('uploadStatus').hidden=false;
-  $('retryUpload').hidden=!failed;
+  $('retryUpload').hidden=!failed||task.expired===true;
+  $('retryUpload').textContent=task.uploaded?'重新确认':'重试';
   $('cancelUpload').hidden=phase==='confirm';
   $('cancelUpload').textContent=failed?'移除':'取消';
   if($('uploadLabel').textContent!==message)$('uploadLabel').textContent=message;
@@ -860,13 +865,14 @@ function paintUpload(task,phase,message,percent){
     $('uploadPercent').textContent=''
   }
 }
-async function upload(file,kind='file',duration=null){const mime=file.type.split(';')[0];const category=kind==='audio'?'audio':['image/png','image/jpeg','image/gif','image/webp'].includes(mime)?'image':['video/mp4','video/webm','video/ogg','video/quicktime'].includes(mime)?'video':'file';const limits=self?.limits||{image:10485760,audio:10485760,video:104857600,file:52428800};if(file.size<=0||file.size>limits[category]){notice('文件为空或超过 '+size(limits[category])+' 的限制');return}if(uploadTask){notice('请先完成或取消当前上传');return}const task={room,file,kind,duration,clientId:crypto.randomUUID(),cancelled:false,id:null,xhr:null};uploadTask=task;
+async function upload(file,kind='file',duration=null){const mime=file.type.split(';')[0];const category=kind==='audio'?'audio':['image/png','image/jpeg','image/gif','image/webp'].includes(mime)?'image':['video/mp4','video/webm','video/ogg','video/quicktime'].includes(mime)?'video':'file';const limits=self?.limits||{image:10485760,audio:10485760,video:104857600,file:52428800};if(file.size<=0||file.size>limits[category]){notice('文件为空或超过 '+size(limits[category])+' 的限制');return}if(uploadTask){notice('请先完成或取消当前上传');return}const task={room,file,kind,duration,clientId:crypto.randomUUID(),cancelled:false,id:null,xhr:null,uploaded:false};uploadTask=task;
   $('uploadName').textContent=$('uploadName').title=file.name;
   $('uploadSize').textContent=size(file.size);
   async function run(){
-    paintUpload(task,'prepare','准备上传');
+    if(task!==uploadTask)return;
     try{
-      if(!task.id){
+      if(!task.url){
+        paintUpload(task,'prepare','准备上传');
         const b=await api(`/api/r/${task.room}/upload`,{method:'POST',body:JSON.stringify({
           clientId:task.clientId,filename:file.name,size:file.size,mime:file.type||'application/octet-stream',kind,duration
         })});
@@ -876,28 +882,43 @@ async function upload(file,kind='file',duration=null){const mime=file.type.split
         await api(`/api/r/${task.room}/cancel-upload/${task.id}`,{method:'POST',body:'{}'});
         return
       }
-      paintUpload(task,'sending','正在上传',0);
-      await new Promise((resolve,reject)=>{
-        const xhr=task.xhr=new XMLHttpRequest();
-        xhr.open('PUT',task.url);xhr.setRequestHeader('Content-Type',task.mime);
-        let previous=0;
-        xhr.upload.onprogress=e=>{
-          const percent=e.lengthComputable&&e.total?Math.floor(e.loaded/e.total*100):null;
-          if(percent===previous)return;
-          previous=percent;paintUpload(task,'sending','正在上传',percent)
-        };
-        xhr.onload=()=>xhr.status>=200&&xhr.status<300?resolve():reject(new Error('上传失败（'+xhr.status+'），授权可能已过期'));
-        xhr.onerror=()=>reject(new Error('上传网络失败'));
-        xhr.onabort=()=>reject(new Error('上传已取消'));
-        xhr.send(file)
-      });
+      if(!task.uploaded){
+        paintUpload(task,'sending','正在上传',0);
+        await new Promise((resolve,reject)=>{
+          const xhr=task.xhr=new XMLHttpRequest();
+          xhr.open('PUT',task.url);xhr.setRequestHeader('Content-Type',task.mime);
+          let previous=0;
+          xhr.upload.onprogress=e=>{
+            const percent=e.lengthComputable&&e.total?Math.floor(e.loaded/e.total*100):null;
+            if(percent===previous)return;
+            previous=percent;paintUpload(task,'sending','正在上传',percent)
+          };
+          xhr.onload=()=>{
+            if(xhr.status>=200&&xhr.status<300){resolve();return}
+            // Request a fresh URL on manual retry, keeping the original client ID.
+            if([401,403,410].includes(xhr.status))task.url=null;
+            reject(new Error('上传失败（'+xhr.status+'）'))
+          };
+          xhr.onerror=()=>reject(new Error('上传网络失败'));
+          xhr.onabort=()=>reject(new Error('上传已取消'));
+          xhr.send(file)
+        });
+        task.uploaded=true
+      }
       if(task.cancelled)return;
       paintUpload(task,'confirm','正在确认并保存文件…');
-      const b=await api(`/api/r/${task.room}/confirm-upload/${task.id}`,{method:'POST',body:'{}'});
-      if(task.cancelled)return;
-      if(room===task.room)putMessage(b.message,{announce:true});
-      uploadTask=null;hideUpload()
-    }catch(e){paintUpload(task,'error',e.message||'上传失败')}
+      const b=await api(`/api/r/${task.room}/confirm-upload/${task.id}`,{method:'POST',body:'{}',signal:AbortSignal.timeout(30000)});
+      if(task!==uploadTask)return;
+      uploadTask=null;hideUpload();
+      if(room===task.room)putMessage(b.message,{announce:true})
+    }catch(e){
+      if(task!==uploadTask)return;
+      // Only send bytes again if the server reports them missing or discarded.
+      if(task.uploaded&&[409,413].includes(e.status))task.uploaded=false;
+      task.expired=e.status===410;
+      const uncertain=task.uploaded&&(!e.status||e.status>=500);
+      paintUpload(task,'error',task.expired?'上传已过期，请重新选择文件':uncertain?'文件已上传，发送结果待确认':e.message||'上传失败')
+    }
   }
   $('retryUpload').onclick=run;
   await run()

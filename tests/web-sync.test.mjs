@@ -1106,3 +1106,77 @@ test('the enlarged preview can be dismissed during loading and retried with a fr
     return dialog.scrollWidth<=dialog.clientWidth&&image.top>=close.bottom&&image.bottom<=innerHeight
   }));
 });
+
+test('a lost upload confirmation retries only the receipt and a live echo clears the error',async t=>{
+  let puts=0,confirms=0,uploadId=0,clientId;
+  const saved=()=>({...message('saved-'+uploadId,null),kind:'file',mime:'text/plain',filename:'notes.txt',size:5,
+    authorId:'me',mine:true,client_id:clientId});
+  const {page,sockets}=await fixture(t,async(path,route)=>{
+    if(path.endsWith('/upload')){
+      clientId=route.request().postDataJSON().clientId;
+      await route.fulfill({json:{id:String(++uploadId),url:'/api/store',mime:'text/plain'}});
+    }else if(path==='/api/store'){
+      puts++;
+      await route.fulfill({json:{}});
+    }else if(path.includes('/confirm-upload/')){
+      if(++confirms===2)await route.fulfill({json:{message:saved()}});
+      else await route.fulfill({status:503,json:{error:'暂时无法确认'}});
+    }else return false;
+    return true;
+  });
+  const send=()=>page.setInputFiles('#file',{name:'notes.txt',mimeType:'text/plain',buffer:Buffer.from('hello')});
+  await send();
+  await page.locator('#retryUpload').waitFor();
+  await page.click('#retryUpload');
+  await page.locator('[data-id="saved-1"]').waitFor();
+  assert.deepEqual([uploadId,puts,confirms],[1,1,2]);
+
+  await send();
+  await page.locator('#retryUpload').waitFor();
+  sockets[0].send(JSON.stringify({type:'message',message:saved()}));
+  await page.locator('[data-id="saved-2"]').waitFor();
+  assert.equal(await page.isVisible('#uploadStatus'),false);
+  assert.deepEqual([uploadId,puts,confirms],[2,2,3]);
+});
+
+test('a rejected upload URL is refreshed on retry with the same message identity',async t=>{
+  const ids=[],puts=[];
+  const {page}=await fixture(t,async(path,route)=>{
+    if(path.endsWith('/upload')){
+      ids.push(route.request().postDataJSON().clientId);
+      await route.fulfill({json:{id:'file',url:'/api/put-'+ids.length,mime:'text/plain'}});
+    }else if(path.startsWith('/api/put-')){
+      puts.push(path);
+      await route.fulfill({status:puts.length===1?403:200,json:{}});
+    }else if(path.endsWith('/confirm-upload/file')){
+      await route.fulfill({json:{message:message('done','文件已确认')}});
+    }else return false;
+    return true;
+  });
+  await page.setInputFiles('#file',{name:'hello.txt',mimeType:'text/plain',buffer:Buffer.from('hello')});
+  await page.click('#retryUpload');
+  await page.locator('[data-id=done]').waitFor();
+  assert.deepEqual(puts,['/api/put-1','/api/put-2']);
+  assert.equal(ids[0],ids[1]);
+});
+
+test('missing staged bytes require a second PUT and an expired upload prompts re-selection',async t=>{
+  let puts=0,confirms=0;
+  const {page}=await fixture(t,async(path,route)=>{
+    if(path.endsWith('/upload'))await route.fulfill({json:{id:'file',url:'/api/put',mime:'text/plain'}});
+    else if(path==='/api/put'){
+      puts++;
+      await route.fulfill({json:{}});
+    }else if(path.endsWith('/confirm-upload/file')){
+      await route.fulfill({status:++confirms===1?409:410,json:{error:'上传尚未完成'}});
+    }else return false;
+    return true;
+  });
+  await page.setInputFiles('#file',{name:'hello.txt',mimeType:'text/plain',buffer:Buffer.from('hello')});
+  await page.click('#retryUpload');
+  await page.getByText('上传已过期，请重新选择文件').waitFor();
+  assert.deepEqual([puts,confirms],[2,2]);
+  assert.equal(await page.isVisible('#retryUpload'),false);
+  await page.click('#cancelUpload');
+  assert.equal(await page.isVisible('#uploadStatus'),false);
+});
