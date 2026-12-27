@@ -6,10 +6,10 @@ import com.lyrnox.qingliao.data.model.PreparedAttachment
 
 /** 把 T4 的领域模型映射为 feature/media 的请求/上传模型，保持跨层 API 清晰。 */
 fun MediaRef.toViewerRequest(
-    filename: String = "",
-    mime: String = "",
-    size: Long = 0L,
-    durationSeconds: Double = 0.0,
+    filename: String = this.filename,
+    mime: String = this.mime,
+    size: Long = this.size,
+    durationSeconds: Double = this.durationSeconds,
 ): MediaViewerRequest = MediaViewerRequest(
     roomId = roomId,
     messageId = messageId,
@@ -38,10 +38,10 @@ fun PreparedAttachment.toUploadCandidate(): UploadCandidate = UploadCandidate(
 fun MediaViewer(
     ref: MediaRef,
     onClose: () -> Unit,
-    filename: String = "",
-    mime: String = "",
-    size: Long = 0L,
-    durationSeconds: Double = 0.0,
+    filename: String = ref.filename,
+    mime: String = ref.mime,
+    size: Long = ref.size,
+    durationSeconds: Double = ref.durationSeconds,
     fileLoader: MediaFileLoader? = null,
 ) {
     MediaViewer(

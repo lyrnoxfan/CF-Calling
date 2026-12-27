@@ -89,7 +89,15 @@ data class SearchResult(
     val mine: Boolean,
 )
 
-data class MediaRef(val roomId: String, val messageId: String, val kind: String)
+data class MediaRef(
+    val roomId: String,
+    val messageId: String,
+    val kind: String,
+    val filename: String = "",
+    val mime: String = "",
+    val size: Long = 0L,
+    val durationSeconds: Double = 0.0,
+)
 
 data class PreparedAttachment(
     val clientId: String,

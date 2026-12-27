@@ -16,6 +16,19 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 
+/** 独占一个新路径，避免同名下载或尚未读完的分享 URI 被覆盖。 */
+internal fun reserveExportFile(dir: File, safeName: String): File {
+    val dot = safeName.lastIndexOf('.').takeIf { it > 0 } ?: safeName.length
+    val stem = safeName.take(dot)
+    val extension = safeName.drop(dot)
+    var index = 0
+    while (true) {
+        val file = File(dir, if (index == 0) safeName else "$stem ($index)$extension")
+        if (file.createNewFile()) return file
+        index++
+    }
+}
+
 /**
  * 把已缓存媒体保存到 Downloads/Qingliao（Android 10+ MediaStore；Android 8–9 应用外部下载目录）。
  * 全程 IO 线程流式写入，不把大文件读入内存。
@@ -86,23 +99,14 @@ object MediaSaver {
         if (!dir.exists() && !dir.mkdirs() && !dir.exists()) {
             return Result.failure(IOException("保存失败，请重试"))
         }
-        val dest = File(dir, name)
-        val tmp = File(dir, "$name.part")
+        val dest = reserveExportFile(dir, name)
         try {
             source.inputStream().use { input ->
-                tmp.outputStream().use { output -> copyStream(input, output, AttachmentLimits.HARD_MAX_BYTES) }
-            }
-            if (dest.exists()) dest.delete()
-            if (!tmp.renameTo(dest)) {
-                tmp.copyTo(dest, overwrite = true)
-                tmp.delete()
+                dest.outputStream().use { output -> copyStream(input, output, AttachmentLimits.HARD_MAX_BYTES) }
             }
             return Result.success(dest.absolutePath)
         } catch (e: Exception) {
-            try {
-                tmp.delete()
-            } catch (_: Exception) {
-            }
+            dest.delete()
             throw e
         }
     }
@@ -182,18 +186,14 @@ object MediaSharer {
             try {
                 val dir = File(app.cacheDir, "share")
                 if (!dir.exists()) dir.mkdirs()
-                val dest = File(dir, name)
-                source.inputStream().use { input ->
-                    dest.outputStream().use { output ->
-                        val buffer = ByteArray(64 * 1024)
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read < 0) break
-                            output.write(buffer, 0, read)
-                        }
-                    }
+                val dest = reserveExportFile(dir, name)
+                try {
+                    source.inputStream().use { input -> dest.outputStream().use { input.copyTo(it) } }
+                    return FileProvider.getUriForFile(app, authority, dest, name)
+                } catch (e: Exception) {
+                    dest.delete()
+                    throw e
                 }
-                return FileProvider.getUriForFile(app, authority, dest)
             } catch (_: Exception) {
                 // 继续尝试 MediaStore 兜底
             }

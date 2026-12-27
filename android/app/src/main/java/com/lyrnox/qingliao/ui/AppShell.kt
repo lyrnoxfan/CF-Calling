@@ -136,6 +136,7 @@ import com.lyrnox.qingliao.feature.chat.RepositoryChatRuntime
 import com.lyrnox.qingliao.feature.chat.ui.ChatRoute
 import com.lyrnox.qingliao.feature.chat.ui.ForwardTextDialog
 import com.lyrnox.qingliao.feature.chat.ui.ChatUiMessage
+import com.lyrnox.qingliao.feature.chat.ui.toMediaRefOrNull
 import com.lyrnox.qingliao.feature.chat.ui.formatFileSize
 import com.lyrnox.qingliao.feature.contacts.ContactsPane
 import com.lyrnox.qingliao.feature.home.JoinRoomDialogContent
@@ -960,6 +961,9 @@ private fun RepositoryChatPane(
     }
 
     Box(Modifier.fillMaxSize()) {
+    val openAttachment: (ChatUiMessage) -> Unit = { message ->
+        message.toMediaRefOrNull(roomId)?.let(onOpenMedia)
+    }
     ChatRoute(
         viewModel = chatViewModel,
         forwardDialog = { source, dismiss ->
@@ -967,28 +971,14 @@ private fun RepositoryChatPane(
         },
         showBack = showBack,
         onBack = onBack,
-        onOpenMedia = { message ->
-            if (message.id.isNotBlank()) {
-                onOpenMedia(
-                    MediaRef(
-                        roomId = message.roomId.ifBlank { roomId },
-                        messageId = message.id,
-                        kind = message.kind.ifBlank { "image" },
-                    )
-                )
-            }
-        },
+        onOpenMedia = openAttachment,
         mediaContent = { message ->
             ChatMediaContent(
                 container = container,
                 message = message,
                 fallbackRoomId = roomId,
                 voiceController = voiceController,
-                onOpenMedia = { m ->
-                    if (m.id.isNotBlank()) {
-                        onOpenMedia(MediaRef(m.roomId.ifBlank { roomId }, m.id, m.kind.ifBlank { "image" }))
-                    }
-                },
+                onOpenMedia = openAttachment,
             )
         },
         onAttachClick = { showAttachMenu = true },

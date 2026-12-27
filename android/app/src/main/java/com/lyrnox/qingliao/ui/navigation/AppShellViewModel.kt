@@ -140,6 +140,10 @@ class AppShellViewModel(
                 roomId = mediaRoom,
                 messageId = mediaMessage,
                 kind = savedStateHandle.get<String>(KEY_MEDIA_KIND) ?: "image",
+                durationSeconds = savedStateHandle.get<Double>(KEY_MEDIA_DURATION) ?: 0.0,
+                size = savedStateHandle.get<Long>(KEY_MEDIA_SIZE) ?: 0L,
+                mime = savedStateHandle.get<String>(KEY_MEDIA_MIME) ?: "",
+                filename = savedStateHandle.get<String>(KEY_MEDIA_NAME) ?: "",
             )
         } else {
             null
@@ -166,6 +170,10 @@ class AppShellViewModel(
         savedStateHandle[KEY_MEDIA_ROOM] = next.mediaViewer?.roomId
         savedStateHandle[KEY_MEDIA_MSG] = next.mediaViewer?.messageId
         savedStateHandle[KEY_MEDIA_KIND] = next.mediaViewer?.kind
+        savedStateHandle[KEY_MEDIA_DURATION] = next.mediaViewer?.durationSeconds
+        savedStateHandle[KEY_MEDIA_SIZE] = next.mediaViewer?.size
+        savedStateHandle[KEY_MEDIA_MIME] = next.mediaViewer?.mime
+        savedStateHandle[KEY_MEDIA_NAME] = next.mediaViewer?.filename
     }
 
     // ------------------------------------------------------------------ 启动迁移 / 会话恢复
@@ -512,6 +520,10 @@ class AppShellViewModel(
         private const val KEY_MEDIA_ROOM = "shell_media_room"
         private const val KEY_MEDIA_MSG = "shell_media_message"
         private const val KEY_MEDIA_KIND = "shell_media_kind"
+        private const val KEY_MEDIA_DURATION = "shell_media_duration"
+        private const val KEY_MEDIA_SIZE = "shell_media_size"
+        private const val KEY_MEDIA_MIME = "shell_media_mime"
+        private const val KEY_MEDIA_NAME = "shell_media_name"
 
         fun factory(container: AppContainer): ViewModelProvider.Factory = factory(
             authRepository = container.authRepository,

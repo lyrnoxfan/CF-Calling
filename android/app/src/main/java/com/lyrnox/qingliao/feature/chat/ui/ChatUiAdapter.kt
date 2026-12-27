@@ -134,8 +134,11 @@ fun RuntimeChatUiState.toUiState(
 }
 
 /** 媒体回调映射辅助：把聊天消息转为 T4/T8 共用的 [MediaRef]；仅本地未确认的乐观消息返回 null。 */
-fun ChatUiMessage.toMediaRefOrNull(): MediaRef? =
-    id.takeIf { it.isNotBlank() && !deleted && isAttachment }?.let { MediaRef(roomId, it, kind) }
+fun ChatUiMessage.toMediaRefOrNull(fallbackRoomId: String = ""): MediaRef? {
+    val room = roomId.ifBlank { fallbackRoomId }
+    if (room.isBlank() || id.isBlank() || isOutbox || !isAttachment || kind.isBlank()) return null
+    return MediaRef(room, id, kind, filename, mime, size, duration)
+}
 
 /**
  * 把 UI 回调桥接到 T6 的单一事件入口 [ChatViewModel.onEvent]。
