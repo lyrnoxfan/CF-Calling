@@ -71,6 +71,22 @@ class CallMediaTest {
         assertEquals(listOf("Alice", "Bob", "reset", "Bob", "Alice"), actions)
     }
 
+    @Test fun trackLossDuringAnswerRebuildsAllTracksEvenIfMembersStay() = runTest {
+        val s = CallSubscriptions()
+        val actions = mutableListOf<String>()
+        s.sync(setOf("Alice"), { error("initial reset") }, { actions.addAll(it) })
+        val both = linkedSetOf("Alice", "Bob")
+        s.sync(both, { error("early reset") }) {
+            actions.addAll(it)
+            // Alice loses a track while Bob's answer is pending.
+            s.invalidate()
+            s.invalidate()
+        }
+        s.sync(both, { actions.add("reset") }, { actions.addAll(it) })
+        s.sync(both, { error("already restored") }, { error("duplicate subscription") })
+        assertEquals(listOf("Alice", "Bob", "reset", "Alice", "Bob"), actions)
+    }
+
     @Test fun failedAnswerAndFailedResetRetryBeforeAnyNewOffer() = runTest {
         val s = CallSubscriptions()
         val actions = mutableListOf<String>()

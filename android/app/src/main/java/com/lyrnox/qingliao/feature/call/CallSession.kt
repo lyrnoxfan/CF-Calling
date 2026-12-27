@@ -813,6 +813,9 @@ class CallSession(
         }
         override fun onRemoveTrack(receiver: RtpReceiver?) {
             if (stopRequested.get() || generation != receiverGeneration) return
+            // A remote audio or video track can disappear without a new publisher revision.
+            // Let the next poll rebuild the subscriber after any in-flight answer settles.
+            subscriptions.invalidate()
             val track = receiver?.track() as? VideoTrack ?: return
             if (!remoteVideos.entries.removeAll { it.value === track }) return
             listener?.onRemoteVideo(remoteVideos.entries.firstOrNull()?.let {

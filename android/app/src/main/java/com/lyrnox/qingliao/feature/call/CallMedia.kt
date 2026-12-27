@@ -1,5 +1,7 @@
 package com.lyrnox.qingliao.feature.call
 
+import java.util.concurrent.atomic.AtomicBoolean
+
 /** Device commands can arrive on the UI thread before the WebRTC track exists. */
 internal class TrackControl {
     private var enabled = true
@@ -31,10 +33,10 @@ internal class TrackControl {
 /** The SFU resets the whole subscriber connection when a publisher disappears. */
 internal class CallSubscriptions {
     private val subscribed = mutableSetOf<String>()
-    private var resetPending = false
+    private val resetPending = AtomicBoolean()
 
     fun invalidate() {
-        resetPending = true
+        resetPending.set(true)
     }
 
     suspend fun sync(
@@ -42,19 +44,22 @@ internal class CallSubscriptions {
         reset: suspend () -> Unit,
         subscribe: suspend (List<String>) -> Unit,
     ) {
-        if (resetPending || !ready.containsAll(subscribed)) {
-            resetPending = true
-            reset()
-            subscribed.clear()
-            resetPending = false
+        // The poller owns subscribed. WebRTC can invalidate it on another thread
+        // while reset or subscribe is suspended, even with ICE still connected.
+        try {
+            if (resetPending.getAndSet(false) || !ready.containsAll(subscribed)) {
+                reset()
+                subscribed.clear()
+            }
+            val fresh = ready - subscribed
+            if (fresh.isEmpty()) return
+            subscribe(fresh.toList())
+            subscribed.addAll(fresh)
+        } catch (error: Throwable) {
+            // A failed answer leaves the SFU waiting for the old negotiation.
+            invalidate()
+            throw error
         }
-        val fresh = ready - subscribed
-        if (fresh.isEmpty()) return
-        // Failure between offer and answer leaves the server waiting for an answer.
-        resetPending = true
-        subscribe(fresh.toList())
-        subscribed.addAll(fresh)
-        resetPending = false
     }
 }
 
