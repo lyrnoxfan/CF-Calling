@@ -5,6 +5,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performTouchInput
+import com.lyrnox.qingliao.feature.chat.ui.BubblePosition
+import com.lyrnox.qingliao.feature.chat.ui.ChatMessageBubble
+import com.lyrnox.qingliao.feature.chat.ui.ChatUiMessage
+import com.lyrnox.qingliao.feature.chat.ui.rememberChatPalette
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
@@ -64,6 +71,37 @@ class ComposeUiTest {
 
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun videoPlaceholderChangesStateAndKeepsBubbleGestures() {
+        var opened = 0
+        var actions = 0
+        var failed by mutableStateOf(false)
+        composeRule.setContent {
+            QingliaoTheme(darkTheme = false) {
+                ChatMessageBubble(
+                    message = ChatUiMessage(id = "v", kind = "video"),
+                    position = BubblePosition.SINGLE,
+                    showAuthor = false, showAvatar = false,
+                    palette = rememberChatPalette(), maxBubbleWidth = 230.dp,
+                    onLongPress = { actions++ }, onOpenMedia = { opened++ },
+                    onRetrySend = {}, onOpenLink = {},
+                    mediaContent = { ChatThumbnail(null, failed, video = true) },
+                )
+            }
+        }
+        composeRule.onNodeWithText("正在加载视频").assertIsDisplayed()
+        composeRule.runOnIdle { failed = true }
+        composeRule.onNodeWithText("正在加载视频").assertDoesNotExist()
+        val fallback = composeRule.onNodeWithText("暂无预览，点按播放").assertIsDisplayed()
+        fallback.performTouchInput { longClick() }
+        composeRule.runOnIdle {
+            assertEquals(1, actions)
+            assertEquals(0, opened)
+        }
+        fallback.performClick()
+        composeRule.runOnIdle { assertEquals(1, opened) }
+    }
 
     @Test
     @Config(qualifiers = "w320dp-h600dp")

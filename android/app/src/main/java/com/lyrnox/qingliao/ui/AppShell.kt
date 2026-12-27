@@ -127,6 +127,7 @@ import com.lyrnox.qingliao.feature.call.ChooseCallDialog
 import com.lyrnox.qingliao.feature.call.IncomingCallDialog
 import com.lyrnox.qingliao.core.network.isDirectRoom
 import com.lyrnox.qingliao.feature.call.DialRequest
+import com.lyrnox.qingliao.feature.chat.ui.ChatDeliveryState
 import com.lyrnox.qingliao.feature.chat.ui.ChatIcons
 import com.lyrnox.qingliao.feature.call.CallOverlay
 import com.lyrnox.qingliao.feature.call.CallSession
@@ -978,7 +979,6 @@ private fun RepositoryChatPane(
                 message = message,
                 fallbackRoomId = roomId,
                 voiceController = voiceController,
-                onOpenMedia = openAttachment,
             )
         },
         onAttachClick = { showAttachMenu = true },
@@ -1155,10 +1155,13 @@ private fun ChatMediaContent(
     message: ChatUiMessage,
     fallbackRoomId: String,
     voiceController: VoicePlaybackController,
-    onOpenMedia: (ChatUiMessage) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val tint = if (message.mine) colors.onPrimary else colors.onSurface
+    val tint = when {
+        message.mine && message.delivery == ChatDeliveryState.FAILED -> colors.onErrorContainer
+        message.mine -> colors.onPrimaryContainer
+        else -> colors.onSurface
+    }
     val room = message.roomId.ifBlank { fallbackRoomId }
     if (message.isOutbox || message.id.isBlank()) {
         ChatMediaSlotCard(
@@ -1171,12 +1174,11 @@ private fun ChatMediaContent(
             },
             subtitle = message.localError ?: "正在发送…",
             tint = tint,
-            onClick = {},
         )
         return
     }
     if (message.kind == "audio" && message.mime.isBlank() && message.size <= 0L) {
-        ChatMediaSlotCard(title = "语音消息", subtitle = "语音文件不可用", tint = tint, onClick = {})
+        ChatMediaSlotCard(title = "语音消息", subtitle = "语音文件不可用", tint = tint)
         return
     }
     when (message.kind) {
@@ -1187,26 +1189,37 @@ private fun ChatMediaContent(
             durationSeconds = message.duration,
             tint = tint,
         )
-        "image" -> ChatImageThumbnail(container, message, room, onOpenMedia)
-        "video" -> ChatVideoThumbnail(container, message, room, onOpenMedia)
+        "image" -> ChatImageThumbnail(container, message, room)
+        "video" -> ChatVideoThumbnail(container, message, room)
         "file" -> ChatMediaSlotCard(
             title = message.filename.ifBlank { "文件" },
             subtitle = listOf(formatFileSize(message.size), "点击查看").filter { it.isNotBlank() }.joinToString(" · "),
             tint = tint,
-            onClick = { onOpenMedia(message) },
         )
-        else -> ChatMediaSlotCard("媒体", "点击查看", tint) { onOpenMedia(message) }
+        else -> ChatMediaSlotCard("媒体", "点击查看", tint)
     }
 }
 
+// ChatBubble owns both tap and long press. Nested click targets swallow message actions.
 @Composable
-private fun ChatMediaSlotCard(title: String, subtitle: String, tint: Color, onClick: () -> Unit) {
-    Column(
-        Modifier.widthIn(max = 220.dp).clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+private fun ChatMediaSlotCard(title: String, subtitle: String, tint: Color) {
+    Row(
+        Modifier.width(220.dp).padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(title, color = tint, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (subtitle.isNotBlank()) Text(subtitle, color = tint.copy(alpha = 0.72f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box(
+            Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = 0.09f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(ChatIcons.File, null, Modifier.size(22.dp), tint = tint)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, color = tint, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+                lineHeight = 19.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (subtitle.isNotBlank()) Text(subtitle, color = tint.copy(alpha = 0.78f),
+                style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
@@ -1215,10 +1228,9 @@ private fun ChatImageThumbnail(
     container: AppContainer,
     message: ChatUiMessage,
     roomId: String,
-    onOpenMedia: (ChatUiMessage) -> Unit,
 ) {
-    var bitmap by remember(message.id) { mutableStateOf<Bitmap?>(null) }
-    var failed by remember(message.id) { mutableStateOf(false) }
+    var bitmap by remember(roomId, message.id) { mutableStateOf<Bitmap?>(null) }
+    var failed by remember(roomId, message.id) { mutableStateOf(false) }
     LaunchedEffect(message.id, roomId) {
         val result = withContext(Dispatchers.IO) {
             val file = container.mediaRepository.ensureCached(roomId, message.id, "image").getOrNull()
@@ -1226,24 +1238,7 @@ private fun ChatImageThumbnail(
         }
         if (result != null) bitmap = result else failed = true
     }
-    Box(
-        Modifier.width(220.dp).height(170.dp).clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable { onOpenMedia(message) },
-        contentAlignment = Alignment.Center,
-    ) {
-        val bmp = bitmap
-        when {
-            bmp != null -> Image(
-                bitmap = bmp.asImageBitmap(),
-                contentDescription = "图片消息，点击查看大图",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-            failed -> Text("[图片] 加载失败，点击查看", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-            else -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-        }
-    }
+    ChatThumbnail(bitmap, failed, video = false)
 }
 
 @Composable
@@ -1251,11 +1246,10 @@ private fun ChatVideoThumbnail(
     container: AppContainer,
     message: ChatUiMessage,
     roomId: String,
-    onOpenMedia: (ChatUiMessage) -> Unit,
 ) {
-    var bitmap by remember(message.id) { mutableStateOf<Bitmap?>(null) }
-    var failed by remember(message.id) { mutableStateOf(false) }
-    var durationMs by remember(message.id) {
+    var bitmap by remember(roomId, message.id) { mutableStateOf<Bitmap?>(null) }
+    var failed by remember(roomId, message.id) { mutableStateOf(false) }
+    var durationMs by remember(roomId, message.id) {
         mutableLongStateOf((message.duration * 1000.0).toLong().coerceAtLeast(0L))
     }
     LaunchedEffect(message.id, roomId) {
@@ -1296,39 +1290,62 @@ private fun ChatVideoThumbnail(
             failed = true
         }
     }
+    ChatThumbnail(bitmap, failed, video = true, durationMs = durationMs)
+}
+
+@Composable
+internal fun ChatThumbnail(bitmap: Bitmap?, failed: Boolean, video: Boolean, durationMs: Long = 0L) {
+    val colors = MaterialTheme.colorScheme
+    val label = if (video) "视频" else "图片"
+    val scrim = Color(0xFF112622).copy(alpha = 0.72f)
     Box(
         Modifier.width(220.dp).height(170.dp).clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFF182321))
-            .clickable { onOpenMedia(message) },
+            .background(Brush.linearGradient(listOf(colors.surfaceContainerHigh, colors.secondaryContainer))),
         contentAlignment = Alignment.Center,
     ) {
-        val bmp = bitmap
-        when {
-            bmp != null -> Image(
-                bitmap = bmp.asImageBitmap(),
-                contentDescription = "视频预览，点击播放",
+        if (bitmap == null) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(9.dp),
+            ) {
+                if (failed) {
+                    Icon(if (video) ChatIcons.Video else ChatIcons.Image, null,
+                        modifier = Modifier.size(28.dp), tint = colors.onSurfaceVariant)
+                } else {
+                    CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                }
+                Text(
+                    when {
+                        !failed -> "正在加载$label"
+                        video -> "暂无预览，点按播放"
+                        else -> "图片加载失败，点按查看"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurface,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
+            }
+        } else {
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = if (video) "视频预览，点击播放" else "图片消息，点击查看大图",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
-            failed -> Text("视频 · 点击播放", color = Color.White.copy(alpha = 0.86f), fontSize = 13.sp)
-            else -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = Color.White)
+            if (video) {
+                Box(Modifier.size(48.dp).clip(CircleShape).background(scrim), contentAlignment = Alignment.Center) {
+                    Icon(ChatIcons.Play, null, Modifier.size(24.dp), tint = Color.White)
+                }
+                if (durationMs > 0L) Text(
+                    text = formatPlaybackTime(durationMs),
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
+                        .clip(RoundedCornerShape(8.dp)).background(scrim)
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                )
+            }
         }
-        Box(
-            Modifier.size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.48f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("▶", color = Color.White, fontSize = 18.sp)
-        }
-        Text(
-            text = if (durationMs > 0L) formatPlaybackTime(durationMs) else "视频",
-            color = Color.White,
-            fontSize = 11.sp,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(8.dp)
-                .clip(RoundedCornerShape(7.dp))
-                .background(Color.Black.copy(alpha = 0.55f))
-                .padding(horizontal = 6.dp, vertical = 2.dp),
-        )
     }
 }
