@@ -53,3 +53,16 @@ test('native RTCStatsReport iterates as map entries and reports the actual selec
   ];
   assert.equal(pathLabel(pickSelectedPair(new Map(entries.map(v=>[v.id,v])))),'服务器中继');
 });
+
+test('video budget ignores spikes, limits sustained pressure and waits for recovery', async () => {
+  const {VideoBudget} = await import('../public/live-path.js');
+  const budget = new VideoBudget();
+  assert.equal(budget.sample(500, null), false);
+  assert.equal(budget.sample(100, .01), false);
+  assert.equal(budget.sample(null, .1), false);
+  assert.equal(budget.sample(460, .02), true);
+  for (let i = 0; i < 3; i++) assert.equal(budget.sample(92, 0), true);
+  assert.equal(budget.sample(null, null), true);
+  for (let i = 0; i < 3; i++) assert.equal(budget.sample(92, 0), true);
+  assert.equal(budget.sample(80, 0), false);
+});

@@ -5,7 +5,8 @@
 - 最低系统：Android 8.0（API 26）
 - 目标 SDK：35
 - 包名：`com.lyrnox.qingliao`
-- 当前版本：[3.0.0](https://github.com/lyrnoxfan/cloudflare-anon-chat/releases/tag/android-v3.0.0)（versionCode 303）
+- 开发版本为 [4.0.0](../docs/4.0.md)（versionCode 400）
+- 已发布版本为 [3.0.0](https://github.com/lyrnoxfan/cloudflare-anon-chat/releases/tag/android-v3.0.0)（versionCode 303）
 
 ## 构建
 

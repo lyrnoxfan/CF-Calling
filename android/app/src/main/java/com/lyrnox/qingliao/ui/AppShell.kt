@@ -1103,6 +1103,10 @@ private fun ActiveCallOverlay(
     onEnd: () -> Unit,
 ) {
     val state by session.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val projection = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) result.data?.let(session::requestSharing)
+    }
     LaunchedEffect(state.phase) {
         if (state.phase == com.lyrnox.qingliao.feature.call.CallPhase.ENDED) {
             delay(900)
@@ -1124,6 +1128,17 @@ private fun ActiveCallOverlay(
             localEgl = localEgl,
             onToggleMic = { session.toggleMic() },
             onToggleCamera = { session.toggleCamera() },
+            onShare = {
+                if (state.sharing) session.stopSharing()
+                else if (!state.sharePending) {
+                    try {
+                        val manager = context.getSystemService(android.media.projection.MediaProjectionManager::class.java)
+                        projection.launch(manager.createScreenCaptureIntent())
+                    } catch (_: Exception) {
+                        Toast.makeText(context, "当前设备无法启动屏幕共享", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
             onEnd = onEnd,
         )
     }

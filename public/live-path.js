@@ -46,3 +46,19 @@ export function pathLabel(pair) {
   if (types.some((type) => type === 'srflx' || type === 'prflx')) return 'P2P 直连 · NAT 穿透';
   return 'P2P 直连';
 }
+
+// Keep WebRTC's congestion controller active underneath the application ceiling.
+export class VideoBudget {
+  limited = false;
+  streak = 0;
+  sample(ms, loss) {
+    const congested = ms >= 420 || loss >= .08;
+    const clear = (ms != null || loss != null) && (ms ?? 0) < 240 && (loss ?? 0) < .03;
+    this.streak = (this.limited ? clear : congested) ? this.streak + 1 : 0;
+    if (this.streak >= (this.limited ? 4 : 2)) {
+      this.limited = !this.limited;
+      this.streak = 0;
+    }
+    return this.limited;
+  }
+}

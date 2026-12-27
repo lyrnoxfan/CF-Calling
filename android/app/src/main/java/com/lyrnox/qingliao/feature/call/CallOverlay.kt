@@ -14,6 +14,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.platform.LocalConfiguration
@@ -75,6 +79,7 @@ fun CallOverlay(
     onToggleMic: () -> Unit,
     onToggleCamera: () -> Unit,
     onEnd: () -> Unit,
+    onShare: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val compact = LocalConfiguration.current.screenHeightDp < 480
@@ -102,7 +107,7 @@ fun CallOverlay(
         contentAlignment = Alignment.Center,
     ) {
         if (group) {
-            val tiles = if (state.cameraEnabled && localTrack != null && localEgl != null) {
+            val tiles = if (!state.sharing && state.cameraEnabled && localTrack != null && localEgl != null) {
                 videos + RemoteCallVideo("", localTrack, localEgl, "我")
             } else videos
             ParticipantGrid(
@@ -157,7 +162,7 @@ fun CallOverlay(
         }
 
         // 本地视频小窗
-        if (!finished && !group && state.cameraEnabled && localTrack != null && localEgl != null) {
+        if (!finished && !group && !state.sharing && state.cameraEnabled && localTrack != null && localEgl != null) {
             Box(
                 Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = if (compact) 44.dp else 62.dp, end = 14.dp)
                     .size(width = if (compact) 80.dp else 108.dp, height = if (compact) 96.dp else 148.dp)
@@ -173,7 +178,7 @@ fun CallOverlay(
             }
         }
 
-        if (!finished && (hasVideo || state.connectedAtMs != null)) {
+        if (!finished && (hasVideo || state.sharing || state.connectedAtMs != null)) {
             Row(
                 Modifier.align(Alignment.TopCenter).statusBarsPadding()
                     .padding(horizontal = 12.dp, vertical = if (compact) 4.dp else 12.dp)
@@ -182,7 +187,7 @@ fun CallOverlay(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                val warning = state.renewing || state.restoringSender || message.contains("恢复")
+                val warning = state.limited || state.renewing || state.restoringSender || message.contains("恢复")
                 Box(Modifier.size(7.dp).clip(CircleShape).background(
                     if (warning) Color(0xFFFFC580) else Color(0xFF71E6C8)
                 ))
@@ -194,6 +199,11 @@ fun CallOverlay(
                         modifier = Modifier.weight(1f, fill = false),
                     )
                 }
+                if (state.sharing) {
+                    Text("共享中", color = Color(0xFF71E6C8), fontSize = 12.sp)
+                } else if (state.limited) {
+                    Text(if (state.kind == "video") "流畅模式" else "弱网", color = Color(0xFFFFC580), fontSize = 12.sp)
+                } else state.rttMs?.let { Text("$it ms", color = Color(0xFFA8C9C7), fontSize = 12.sp) }
                 if (state.participants > 2) {
                     Text("${state.participants} 人", color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)
                 }
@@ -221,7 +231,15 @@ fun CallOverlay(
                 onClick = onToggleMic,
             )
             if (!finished && state.kind == "video") {
-                CallControlButton(
+                if (state.phase == CallPhase.CONNECTED) {
+                    CallControlButton(
+                        control = if (state.sharing) Control.Stop else Control.Screen,
+                        label = if (state.sharing) "停止共享" else if (state.sharePending) "准备中" else "共享屏幕",
+                        active = true,
+                        onClick = onShare,
+                    )
+                }
+                if (!state.sharing && !state.sharePending) CallControlButton(
                     control = Control.Camera,
                     label = if (state.cameraEnabled) "暂停视频" else "恢复视频",
                     active = state.cameraEnabled,
@@ -255,6 +273,8 @@ private fun CallDuration(started: Long) {
 
 @Composable
 private fun ParticipantGrid(videos: List<RemoteCallVideo>, modifier: Modifier) {
+    var pinned by remember(videos.map { it.memberId }) { mutableStateOf<String?>(null) }
+    val visible = pinned?.let { id -> videos.filter { it.memberId == id } } ?: videos
     BoxWithConstraints(modifier.padding(horizontal = 8.dp)) {
         val columns = when {
             maxWidth > maxHeight && videos.size > 6 -> 4
@@ -263,17 +283,27 @@ private fun ParticipantGrid(videos: List<RemoteCallVideo>, modifier: Modifier) {
             else -> 2
         }
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            videos.chunked(columns).forEach { row ->
+            visible.chunked(columns).forEach { row ->
                 Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     row.forEach { participant ->
                         key(participant.memberId) {
                             Box(
                                 Modifier.weight(1f).fillMaxHeight()
-                                    .clip(RoundedCornerShape(16.dp)).background(Color(0xFF122E30)),
+                                    .clip(RoundedCornerShape(16.dp)).background(Color(0xFF122E30))
+                                    .clickable(onClickLabel = if (pinned == null) "放大画面" else "还原网格") {
+                                        pinned = if (pinned == null) participant.memberId else null
+                                    },
                             ) {
                                 CallVideoView(
                                     participant.track, checkNotNull(participant.eglContext), mirror = participant.memberId.isEmpty(),
                                     modifier = Modifier.fillMaxSize(),
+                                )
+                                Text(
+                                    if (pinned == null) "放大" else "还原",
+                                    Modifier.align(Alignment.TopEnd).padding(8.dp)
+                                        .background(Color(0xBB071115), RoundedCornerShape(12.dp))
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    color = Color.White, fontSize = 12.sp,
                                 )
                                 val name = participant.nickname.ifBlank { "在线成员" }
                                 Text(
@@ -293,7 +323,7 @@ private fun ParticipantGrid(videos: List<RemoteCallVideo>, modifier: Modifier) {
     }
 }
 
-private enum class Control { Microphone, Camera, Hangup }
+private enum class Control { Microphone, Camera, Screen, Stop, Hangup }
 
 @Composable
 private fun CallControlButton(
@@ -323,6 +353,7 @@ private fun CallControlButton(
     )
     Column(
         modifier = Modifier.widthIn(min = 68.dp, max = 92.dp).clip(RoundedCornerShape(22.dp))
+            .semantics { contentDescription = label }
             .clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -342,6 +373,15 @@ private fun CallControlButton(
                             drawArc(tint, 0f, 180f, false, Offset(5f, 4f), Size(14f, 14f), style = line)
                             drawLine(tint, Offset(12f, 18f), Offset(12f, 22f), 1.8f)
                         }
+                        Control.Screen -> {
+                            drawRoundRect(tint, Offset(2f, 3f), Size(20f, 15f), CornerRadius(3f), line)
+                            drawLine(tint, Offset(7f, 21f), Offset(17f, 21f), 1.8f)
+                            drawPath(Path().apply {
+                                moveTo(8f, 11f); lineTo(12f, 7f); lineTo(16f, 11f)
+                                moveTo(12f, 7f); lineTo(12f, 14f)
+                            }, tint, style = line)
+                        }
+                        Control.Stop -> drawRoundRect(Color(0xFF71E6C8), Offset(5f, 5f), Size(14f, 14f), CornerRadius(3f))
                         Control.Camera -> {
                             drawRoundRect(tint, Offset(2f, 5f), Size(13f, 14f), CornerRadius(3f), line)
                             drawPath(Path().apply {
@@ -377,7 +417,7 @@ private fun CallVideoView(
     val renderer = remember(eglContext) {
         SurfaceViewRenderer(context).apply {
             init(eglContext, null)
-            setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
+            setScalingType(if (mirror) RendererCommon.ScalingType.SCALE_ASPECT_FILL else RendererCommon.ScalingType.SCALE_ASPECT_FIT)
             setEnableHardwareScaler(true)
             setMirror(mirror)
             if (mirror) setZOrderMediaOverlay(true)

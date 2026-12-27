@@ -1,5 +1,5 @@
 import {identityLabel} from './identity.js';
-import {roundTripMs} from './live-path.js';
+import {roundTripMs,VideoBudget} from './live-path.js';
 const $=id=>document.getElementById(id);
 function label(id,value){
   const node=$(id);
@@ -18,6 +18,7 @@ export class CallUI {
  this.joined=false;this.busy=false;this.syncing=false;this.again=false;
  this.subscribed=new Map();this.midMap=new Map();this.streams=new Map();
  this.retries=0;this.facing='user';
+ if($('callShare'))$('callShare').onclick=()=>this.toggleDisplay();
  if($('foldCall'))$('foldCall').onclick=()=>this.fold(!this.folded);
  // Idle rooms receive call-changed over WebSocket. Retain a slow reconciliation poll.
  this.poll=setInterval(()=>{
@@ -25,6 +26,16 @@ export class CallUI {
    if(!this.call&&connected?.()&&Date.now()-this.lastRefresh<60000)return;
    this.refresh().catch(()=>{})
  },7000);$('acceptCall').onclick=()=>this.join();$('declineCall').onclick=()=>this.decline();$('hangup').onclick=()=>this.leave();$('mute').onclick=()=>{const t=this.local?.getAudioTracks()[0];if(t){t.enabled=!t.enabled;this.devices()}};$('camera').onclick=()=>{const t=this.local?.getVideoTracks()[0];if(t){t.enabled=!t.enabled;this.devices()}};$('flip').onclick=()=>this.flip();$('callFullscreen').onclick=()=>this.toggleFullscreen();for(const event of ['fullscreenchange','webkitfullscreenchange'])document.addEventListener(event,()=>this._onFsChange());
+ window.addEventListener('online',()=>{
+   if(!this.joined||this.busy)return;
+   if(this.beatFailures||Date.now()-this.lastBeat>=HEART_INTERVAL)this.beat();
+   if(this.pubRetry){
+     clearTimeout(this.pubRetry);this.pubRetry=null;this.recovering=false
+   }
+   if(this.subRetry){clearTimeout(this.subRetry);this.subRetry=null}
+   if(!this.pub||this.pub.connectionState==='failed')this.recover();
+   else this.refresh().catch(()=>{})
+ });
  document.addEventListener('visibilitychange',()=>{
    if(document.hidden||!this.joined)return;
    if(Date.now()-this.lastBeat>=HEART_INTERVAL)this.beat();
@@ -130,6 +141,15 @@ export class CallUI {
    if($('callRetry'))$('callRetry').hidden=!this.joined||!this.manualRetry;
    $('mute').hidden=!this.joined;
    $('camera').hidden=$('flip').hidden=!this.joined||c.kind!=='video';
+   const share=$('callShare');
+   if(share){
+     share.hidden=!this.joined||c.kind!=='video'||!navigator.mediaDevices?.getDisplayMedia;
+     share.disabled=!!(this.switching||this.flipping||(!this.display&&(!this.pub||this.recovering||this.busy)));
+     share.setAttribute('aria-pressed',String(!!this.display));
+     share.querySelector('span').textContent=this.display?'停止共享':'共享屏幕';
+     $('callPanel').classList.toggle('sharing',!!this.display);
+     if(this.display||this.switching)$('camera').hidden=$('flip').hidden=true
+   }
    $('callFullscreen').hidden=!this.joined||c.kind!=='video';
    if($('foldCall'))$('foldCall').hidden=!this.joined||this._fs;
    if(this.joined)this.devices()
@@ -193,7 +213,10 @@ export class CallUI {
  }
  async publish(){
    const pub=this.pub=this.makePC('pub');
-   const tracks=this.local.getTracks().map(t=>({kind:t.kind,trans:pub.addTransceiver(t,{direction:'sendonly'})}));
+   const tracks=this.local.getTracks().map(device=>{
+     const track=device.kind==='video'&&this.display?this.display:device;
+     return {kind:track.kind,trans:pub.addTransceiver(track,{direction:'sendonly'})}
+   });
    await pub.setLocalDescription(await pub.createOffer());
    await gather(pub);
    if(pub!==this.pub)return;
@@ -242,16 +265,79 @@ export class CallUI {
    pc.onconnectionstatechange=pc.ontrack=null;
    pc.close()
  }
+ async tuneVideo(pc,ms,reports){
+   const sender=pc.getSenders?.().find(s=>s.track?.kind==='video');
+   if(!sender?.getParameters||!sender.setParameters)return;
+   let loss=null;
+   for(const r of reports.values()){
+     if(r.type==='remote-inbound-rtp'&&Number.isFinite(r.fractionLost))loss=Math.max(loss??0,r.fractionLost)
+   }
+   const limited=(pc.budget??=new VideoBudget()).sample(ms,loss);
+   const sharing=!!this.display,profile=limited?'limited':sharing?'screen':'normal';
+   if((pc.profile===profile&&pc.sharing===sharing)||this.flipping||this.switching)return;
+   const params=sender.getParameters();
+   if(params.encodings?.length!==1)return;
+   Object.assign(params.encodings[0],{
+     maxBitrate:limited?300000:sharing?1600000:900000,
+     maxFramerate:limited?10:sharing?15:20,
+     scaleResolutionDownBy:limited&&!sharing?1.5:1
+   });
+   try{await sender.setParameters(params);pc.profile=profile;pc.sharing=sharing}catch{/* Browser manages pacing. */}
+ }
+ async toggleDisplay(){
+   if(this.switching||!this.joined)return;
+   const epoch=this.epoch,pc=this.pub;
+   this.switching=true;this.draw();
+   let fresh;
+   try{
+     const camera=this.local.getVideoTracks()[0];
+     if(this.display){
+       this.display.stop();this.display=null;
+       camera.enabled=this.cameraWasOn;
+       const sender=pc?.getSenders().find(s=>s.track?.kind==='video');
+       if(sender)await sender.replaceTrack(camera);
+     }else{
+       fresh=await navigator.mediaDevices.getDisplayMedia({
+         audio:false,video:{width:{ideal:1280},frameRate:{ideal:12,max:15}}
+       });
+       const track=fresh.getVideoTracks()[0];
+       if(pc!==this.pub||epoch!==this.epoch||!track)return;
+       const sender=pc.getSenders().find(s=>s.track?.kind==='video');
+       if(!sender)throw Error('视频通道不可用');
+       await sender.replaceTrack(track);
+       if(epoch!==this.epoch||pc!==this.pub)return;
+       this.cameraWasOn=camera.enabled;camera.enabled=false;
+       this.display=track;fresh=null;
+       track.onended=()=>{if(this.display===track)this.toggleDisplay()}
+     }
+   }catch(e){
+     if(epoch===this.epoch&&e.name!=='NotAllowedError'){
+       if(!fresh&&!this.display&&pc?.getSenders().some(s=>s.track?.readyState==='ended'))this.recover();
+       this.notice('切换屏幕共享失败，请重试')
+     }
+   }finally{
+     fresh?.getTracks().forEach(t=>t.stop());
+     if(epoch===this.epoch){
+       this.switching=false;
+       if(this.pub)this.pub.profile=null;
+       this.draw();
+       if(this.display?.readyState==='ended')this.toggleDisplay()
+     }
+   }
+ }
  async sampleLatency(){
    const pc=this.pub,badge=$('callLatency');
-   if(!badge||document.hidden||this.sampling===pc)return;
+   if(!badge||(document.hidden&&!this.display)||this.sampling===pc)return;
    if(pc?.connectionState!=='connected'||!pc.getStats){badge.hidden=true;return}
    this.sampling=pc;
    try{
-     const ms=roundTripMs(await pc.getStats());
+     const reports=await pc.getStats(),ms=roundTripMs(reports);
+     if(pc!==this.pub)return;
+     await this.tuneVideo(pc,ms,reports);
      if(pc!==this.pub)return;
      badge.hidden=ms===null||pc.connectionState!=='connected';
-     if(!badge.hidden)label('callLatency',ms+' ms')
+     badge.dataset.limited=String(pc.profile==='limited');
+     if(!badge.hidden)label('callLatency',(pc.profile==='limited'?'流畅模式 · ':'')+ms+' ms')
    }catch{if(pc===this.pub)badge.hidden=true}
    finally{if(this.sampling===pc)this.sampling=null}
  }
@@ -311,7 +397,26 @@ export class CallUI {
      figure.id='peer-'+member.id;
      video.autoplay=true;video.playsInline=true;video.controls=true;
      cap.textContent=identityLabel(member.nickname,member.id);
-     figure.append(video,cap);$('videos').append(figure);
+     figure.append(video,cap);
+     if(this.call.kind==='video'){
+       const pin=document.createElement('button');
+       pin.type='button';pin.className='focus-video';pin.textContent='放大';
+       pin.setAttribute('aria-label','放大 '+cap.textContent);
+       pin.setAttribute('aria-pressed','false');
+       pin.onclick=()=>{
+         const focused=!figure.classList.contains('focused');
+         for(const item of $('videos').querySelectorAll('.focus-video')){
+           const active=focused&&item===pin;
+           item.parentElement.classList.toggle('focused',active);
+           item.setAttribute('aria-pressed',String(active));
+           item.textContent=active?'还原':'放大';
+           item.setAttribute('aria-label',item.textContent+' '+item.parentElement.querySelector('figcaption').textContent)
+         }
+         $('videos').scrollTop=0
+       };
+       figure.append(pin)
+     }
+     $('videos').append(figure);
      stream.addTrack(event.track);
      video.srcObject=stream;
      video.play().catch(e=>{
@@ -371,7 +476,7 @@ export class CallUI {
    this.draw()
  }
  async sync(){
-   if(this.subRetry||this.manualRetry||!this.joined||!this.call)return;
+   if(this.subRetry||this.manualRetry||!this.joined||!this.call||navigator.onLine===false)return;
    if(this.syncing){this.again=true;return}
    const epoch=this.epoch;
    this.syncing=true;
@@ -407,6 +512,9 @@ export class CallUI {
  async recover(){
    if(this.recovering||!this.joined||this.busy)return;
    const epoch=this.epoch;
+   if(navigator.onLine===false){
+     this.publisherIssue='等待网络恢复';this.draw();return
+   }
    this.recovering=true;this.publisherIssue='正在恢复发送连接';
    this.closePC('pub');this.draw();
    try{
@@ -419,15 +527,15 @@ export class CallUI {
      this.draw();this.refresh().catch(()=>{})
    }catch(e){
      if(epoch!==this.epoch)return;
-     if(retryable(e)&&++this.retries<2){
-       this.pubRetry=setTimeout(()=>{this.recovering=false;this.recover()},2500);
+     if(retryable(e)&&(navigator.onLine===false||++this.retries<3)){
+       this.pubRetry=setTimeout(()=>{this.pubRetry=null;this.recovering=false;this.recover()},this.retries>1?5000:2000);
        return
      }
      this.notice('无法恢复发送连接，已停止本地通话');
      this.leave()
    }
  }
- async flip(){if(!this.local||!this.pub||this.flipping||this.recovering)return;const epoch=this.epoch,pub=this.pub;this.flipping=true;this.draw();let fresh;try{const facing=this.facing==='user'?'environment':'user';const old=this.local.getVideoTracks()[0];if(!old)return;fresh=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:facing},width:{ideal:640},height:{ideal:360}}});if(pub!==this.pub){fresh.getTracks().forEach(t=>t.stop());return}const track=fresh.getVideoTracks()[0],sender=this.pub.getSenders().find(s=>s.track?.kind==='video');if(!sender)throw new Error('摄像头轨道不可用');track.enabled=false;await sender.replaceTrack(track);if(pub!==this.pub){track.stop();return}track.enabled=old.enabled;this.watchDevice(track);this.local.removeTrack(old);old.stop();this.local.addTrack(track);$('localVideo').querySelector('video').srcObject=this.local;this.facing=facing}catch(e){fresh?.getTracks().forEach(t=>t.stop());if(epoch===this.epoch)this.notice('无法切换摄像头：'+e.message)}finally{if(epoch===this.epoch){this.flipping=false;this.draw()}}}
+ async flip(){if(!this.local||!this.pub||this.flipping||this.recovering||this.display||this.switching)return;const epoch=this.epoch,pub=this.pub;this.flipping=true;this.draw();let fresh;try{const facing=this.facing==='user'?'environment':'user';const old=this.local.getVideoTracks()[0];if(!old)return;fresh=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:facing},width:{ideal:640},height:{ideal:360}}});if(pub!==this.pub){fresh.getTracks().forEach(t=>t.stop());return}const track=fresh.getVideoTracks()[0],sender=this.pub.getSenders().find(s=>s.track?.kind==='video');if(!sender)throw new Error('摄像头轨道不可用');track.enabled=false;await sender.replaceTrack(track);if(pub!==this.pub){track.stop();return}track.enabled=old.enabled;this.watchDevice(track);this.local.removeTrack(old);old.stop();this.local.addTrack(track);$('localVideo').querySelector('video').srcObject=this.local;this.facing=facing}catch(e){fresh?.getTracks().forEach(t=>t.stop());if(epoch===this.epoch)this.notice('无法切换摄像头：'+e.message)}finally{if(epoch===this.epoch){this.flipping=false;this.draw()}}}
  async decline(){if(!this.call)return;try{await this.op('decline');await this.refresh()}catch(e){this.notice(e.message)}}
  release(room,callId,op,cap){
    const headers={'Content-Type':'application/json'};
@@ -453,6 +561,7 @@ export class CallUI {
    this.resetSub=this.manualRetry=false;
    this.retries=this.subFailures=this.beatFailures=0;
    this.closePC('pub');this.closeSubscriber();
+   this.display?.stop();this.display=null;this.switching=false;
    this.local?.getTracks().forEach(t=>t.stop());this.local=null;this.ice=null;
    $('videos').replaceChildren();
    if($('callLatency'))$('callLatency').hidden=true;

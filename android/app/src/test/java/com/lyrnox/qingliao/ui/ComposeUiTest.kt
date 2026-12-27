@@ -67,19 +67,24 @@ class ComposeUiTest {
     fun videoCallControlsRemainReachableAndReflectMutedDevices() {
         var closed = false
         composeRule.setContent {
-            var state by remember { mutableStateOf(CallUiState(kind = "video", phase = CallPhase.CONNECTING)) }
+            var state by remember { mutableStateOf(CallUiState(kind = "video", phase = CallPhase.CONNECTED)) }
             QingliaoTheme(darkTheme = true) {
                 CallOverlay(
                     state, "很长的群聊名称".repeat(10), null, null,
                     onToggleMic = { state = state.copy(micEnabled = !state.micEnabled) },
                     onToggleCamera = { state = state.copy(cameraEnabled = !state.cameraEnabled) },
                     onEnd = { closed = true },
+                    onShare = { state = state.copy(sharing = !state.sharing) },
                 )
             }
         }
         composeRule.onNodeWithContentDescription("静音").assertIsDisplayed().performClick()
         composeRule.onNodeWithContentDescription("暂停视频").assertIsDisplayed().performClick()
         composeRule.onNodeWithContentDescription("取消静音").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("恢复视频").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("共享屏幕").assertIsDisplayed().performClick()
+        composeRule.onNodeWithContentDescription("恢复视频").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("停止共享").assertIsDisplayed().performClick()
         composeRule.onNodeWithContentDescription("恢复视频").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("挂断").assertIsDisplayed().performClick()
         assertTrue(closed)

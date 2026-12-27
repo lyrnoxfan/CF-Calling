@@ -2,6 +2,9 @@ package com.lyrnox.qingliao.feature.call
 
 import android.content.Context
 import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.Network
+import kotlinx.coroutines.channels.Channel
 import android.os.SystemClock
 import com.lyrnox.qingliao.core.network.ApiException
 import com.lyrnox.qingliao.core.network.QingliaoApi
@@ -58,6 +61,10 @@ data class CallUiState(
     val videos: List<RemoteCallVideo> = emptyList(),
     val participants: Int = 0,
     val connectedAtMs: Long? = null,
+    val sharing: Boolean = false,
+    val sharePending: Boolean = false,
+    val limited: Boolean = false,
+    val rttMs: Int? = null,
     val renewing: Boolean = false,
     val restoringSender: Boolean = false,
 )
@@ -125,6 +132,134 @@ class CallSession(
     private val previousSpeaker = audioManager?.isSpeakerphoneOn
     @Volatile private var receiverGeneration = 0
 
+    private val network = appContext.getSystemService(ConnectivityManager::class.java)
+    private val refreshState = Channel<Unit>(Channel.CONFLATED)
+    private val refreshLease = Channel<Unit>(Channel.CONFLATED)
+    private val networkChanges = object : ConnectivityManager.NetworkCallback() {
+        private var previous: Network? = null
+        override fun onAvailable(network: Network) {
+            if (previous != null && previous != network && joined) {
+                refreshState.trySend(Unit)
+                refreshLease.trySend(Unit)
+            }
+            previous = network
+        }
+        override fun onLost(network: Network) {
+            if (previous == network && joined) _state.update { it.copy(status = "等待网络恢复…") }
+        }
+    }
+
+    private val mediaLock = Any()
+    private var screen: ScreenSource? = null
+    private var videoSender: org.webrtc.RtpSender? = null
+    private var budget = VideoBudget()
+    private var appliedBudget: Pair<Boolean, Boolean>? = null
+
+    fun requestSharing(consent: android.content.Intent) {
+        val current = state.value
+        if (stopRequested.get() || kind != "video" || current.phase != CallPhase.CONNECTED || current.sharing || current.sharePending) return
+        _state.update { it.copy(sharePending = true) }
+        try {
+            ProjectionService.request(appContext, this, consent)
+        } catch (_: Exception) {
+            sharingFailed()
+        }
+    }
+
+    internal fun sharingFailed() {
+        ProjectionService.release(appContext, this)
+        _state.update { it.copy(sharePending = false) }
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            android.widget.Toast.makeText(appContext, "无法共享屏幕，请返回通话重试", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    internal fun beginProjection(consent: android.content.Intent) {
+        scope.launch {
+            synchronized(mediaLock) {
+                if (stopRequested.get() || !state.value.sharePending) return@synchronized
+                lateinit var source: ScreenSource
+                source = ScreenSource(consent, { stopSharing(source) }) { w, h ->
+                    scope.launch {
+                        synchronized(mediaLock) {
+                            if (screen === source) runCatching { source.resize(w, h) }.onFailure { stopSharing(source) }
+                        }
+                    }
+                }
+                try {
+                    val track = source.start(appContext, factory!!, egl!!.eglBaseContext)
+                    check(!stopRequested.get() && videoSender?.setTrack(track, false) == true)
+                } catch (_: Exception) {
+                    source.close()
+                    sharingFailed()
+                    return@synchronized
+                }
+                screen = source
+                runCatching { capturer?.stopCapture() }
+                _state.update { it.copy(sharing = true, sharePending = false) }
+                applyBudget()
+            }
+        }
+    }
+
+    fun stopSharing() = stopSharing(null)
+
+    private fun stopSharing(expected: ScreenSource?) {
+        scope.launch {
+            synchronized(mediaLock) {
+                if (expected != null && screen !== expected) return@synchronized
+                val old = screen
+                screen = null
+                if (old != null) {
+                    val restored = runCatching { videoSender?.setTrack(videoTrack, false) != false }.getOrDefault(false)
+                    old.close()
+                    if (!restored) failAndStop("无法恢复视频，通话已结束")
+                    if (!stopRequested.get()) runCatching { capturer?.startCapture(640, 360, 20) }
+                }
+                ProjectionService.release(appContext, this@CallSession)
+                _state.update { it.copy(sharing = false, sharePending = false) }
+                applyBudget()
+            }
+        }
+    }
+
+    private fun applyBudget() {
+        val sender = videoSender ?: return
+        val profile = budget.limited to (screen != null)
+        if (appliedBudget == profile) return
+        runCatching {
+            val parameters = sender.parameters
+            if (parameters.encodings.isEmpty()) return
+            for (encoding in parameters.encodings) {
+                encoding.maxBitrateBps = if (budget.limited) 300_000 else if (screen != null) 1_600_000 else 900_000
+                encoding.maxFramerate = if (budget.limited) 10 else if (screen != null) 15 else 20
+                encoding.scaleResolutionDownBy = if (budget.limited && screen == null) 1.5 else 1.0
+            }
+            if (sender.setParameters(parameters)) appliedBudget = profile
+        }
+    }
+
+    private fun sampleQuality(peer: PeerConnection) {
+        peer.getStats { report ->
+            scope.launch {
+                val stats = report.statsMap
+                val id = stats.values.firstOrNull { it.type == "transport" }?.members?.get("selectedCandidatePairId") as? String
+                val pair = stats[id] ?: stats.values.firstOrNull {
+                    it.type == "candidate-pair" && it.members["nominated"] == true && it.members["state"] == "succeeded"
+                }
+                val ms = (pair?.members?.get("currentRoundTripTime") as? Number)?.let { (it.toDouble() * 1000).toInt() }
+                val loss = stats.values.filter { it.type == "remote-inbound-rtp" }
+                    .mapNotNull { (it.members["fractionLost"] as? Number)?.toDouble() }.maxOrNull()
+                synchronized(mediaLock) {
+                    if (publisher !== peer || stopRequested.get()) return@synchronized
+                    budget.sample(ms, loss)
+                    applyBudget()
+                    _state.update { it.copy(rttMs = ms, limited = budget.limited) }
+                }
+            }
+        }
+    }
+
     fun start() {
         if (stopRequested.get() || !started.compareAndSet(false, true)) return
         runCatching {
@@ -169,6 +304,7 @@ class CallSession(
         if (stopRequested.get()) return
         iceServers = parseIceServers(join.optJSONArray("iceServers"))
         // Camera startup, ICE gathering and negotiation also consume the lease.
+        runCatching { network.registerDefaultNetworkCallback(networkChanges) }
         scope.launch { heartbeatLoop() }
         prepareMedia()
         publish()
@@ -225,6 +361,14 @@ class CallSession(
         val answer = response.optJSONObject("sessionDescription")?.optString("sdp").orEmpty()
         if (answer.isBlank()) throw IllegalStateException("媒体服务未返回应答")
         awaitSdp { observer, _ -> peer.setRemoteDescription(observer, SessionDescription(SessionDescription.Type.ANSWER, answer)) }
+        synchronized(mediaLock) {
+            videoSender = peer.transceivers.firstOrNull {
+                it.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO
+            }?.sender
+            screen?.track?.let { check(videoSender?.setTrack(it, false) == true) }
+            appliedBudget = null
+            applyBudget()
+        }
         waitConnected(peer, 20_000)
         api.callApi(roomId, "call-ready", JSONObject().put("callId", callId), cap)
     }
@@ -253,7 +397,8 @@ class CallSession(
         var waitMs = 12_000L
         var deadline = SystemClock.elapsedRealtime() + 43_000L
         while (!stopRequested.get() && joined) {
-            delay(waitMs.coerceAtMost((deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L)))
+            val remainingWait = (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+            withTimeoutOrNull(minOf(waitMs, remainingWait)) { refreshLease.receive() }
             if (stopRequested.get() || !joined) break
             val remaining = deadline - SystemClock.elapsedRealtime()
             if (remaining <= 0) {
@@ -294,6 +439,7 @@ class CallSession(
         val now = SystemClock.elapsedRealtime()
         when (publisher?.connectionState()) {
             PeerConnection.PeerConnectionState.CONNECTED -> {
+                publisher?.let(::sampleQuality)
                 senderLostAt = null
                 _state.update { it.copy(restoringSender = false) }
                 return true
@@ -307,7 +453,10 @@ class CallSession(
         }
         _state.update { it.copy(restoringSender = true) }
         val old = publisher
-        publisher = null
+        synchronized(mediaLock) {
+            publisher = null
+            videoSender = null
+        }
         old?.close()
         old?.dispose()
         try {
@@ -322,7 +471,10 @@ class CallSession(
         } catch (e: Exception) {
             // Even a connected peer may still be unpublished if call-ready failed.
             val failed = publisher
-            publisher = null
+            synchronized(mediaLock) {
+                publisher = null
+                videoSender = null
+            }
             failed?.close()
             failed?.dispose()
             if (++senderRetries >= 2 || (e is ApiException && !e.retryable)) {
@@ -348,7 +500,7 @@ class CallSession(
     private suspend fun pollLoop() {
         var interval = 0L
         while (!stopRequested.get() && joined) {
-            delay(interval)
+            if (interval > 0) withTimeoutOrNull(interval) { refreshState.receive() }
             if (stopRequested.get() || !joined) break
             var readingState = true
             try {
@@ -474,7 +626,7 @@ class CallSession(
         _state.update {
             it.copy(phase = if (failed) CallPhase.FAILED else CallPhase.ENDED,
                 status = message, error = message.takeIf { failed },
-                renewing = false, restoringSender = false, videos = emptyList(), remoteVideoCount = 0)
+                sharing = false, sharePending = false, renewing = false, restoringSender = false, videos = emptyList(), remoteVideoCount = 0)
         }
         listener?.onLocalVideo(null, null)
         listener?.onRemoteVideo(null)
@@ -508,6 +660,10 @@ class CallSession(
     }
 
     private fun cleanup() {
+        runCatching { network.unregisterNetworkCallback(networkChanges) }
+        screen?.close()
+        screen = null
+        ProjectionService.release(appContext, this)
         runCatching { capturer?.stopCapture() }
         runCatching { capturer?.dispose() }
         capturer = null

@@ -8,6 +8,24 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CallMediaTest {
+    @Test fun projectionPreservesAspectRatioAndAvoidsUpscaling() {
+        assertEquals(720 to 1280, screenSize(1080, 1920))
+        assertEquals(1280 to 720, screenSize(1920, 1080))
+        assertEquals(400 to 600, screenSize(401, 601))
+    }
+
+    @Test fun qualityRequiresSustainedPressureAndSlowRecovery() {
+        val budget = VideoBudget()
+        assertFalse(budget.sample(500, null))
+        assertFalse(budget.sample(null, null))
+        assertFalse(budget.sample(500, null))
+        assertTrue(budget.sample(90, .10))
+        repeat(3) { assertTrue(budget.sample(82, .01)) }
+        assertTrue(budget.sample(null, null))
+        repeat(3) { assertTrue(budget.sample(82, .01)) }
+        assertFalse(budget.sample(90, .01))
+    }
+
     @Test fun muteBeforeTrackCreationPersistsAndHangupDisablesMedia() {
         val mic = TrackControl()
         val applied = mutableListOf<Boolean>()

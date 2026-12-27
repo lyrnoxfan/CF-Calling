@@ -679,3 +679,16 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
  .pending.is-failed .pending-actions{animation:surface-enter .2s var(--ease-out)}
 }
 @keyframes record-pulse{50%{opacity:.45}}
+
+/* Keep the other streams playing when reading a shared screen. */
+#callLatency[data-limited=true]{color:var(--ink);background:var(--other);border-radius:10px;padding:4px 8px}
+#callShare[aria-pressed=true]{background:#b63247;color:white}
+.call-panel.sharing #localVideo{display:none}
+.call-panel.sharing #callState::before{content:"正在共享屏幕 · ";color:var(--green);font-weight:650}
+.call-panel #videos figure{position:relative}
+#videos .focus-video{position:absolute;inset:9px 9px auto auto;border-radius:14px;background:#0b191dd9;color:#fff;border:1px solid #ffffff32;font-size:12px;padding:7px 12px;min-height:34px}
+#videos .focus-video[aria-pressed=true]{background:#a0f1d6;color:#102d28}
+.call-panel #videos figure.focused{grid-column:1/-1;order:-1}
+.call-panel #videos figure.focused video{height:clamp(180px,43dvh,520px);max-height:none;aspect-ratio:auto}
+.call-panel.is-fullscreen #videos figure.focused video{height:calc(100dvh - 200px)}
+.call-panel.is-folded #callShare[aria-pressed=false]{display:none}

@@ -57,3 +57,21 @@ internal class CallSubscriptions {
         resetPending = false
     }
 }
+
+/** Two bad samples to reduce load, four healthy samples to restore detail. */
+internal class VideoBudget {
+    private var streak = 0
+    var limited = false
+        private set
+
+    fun sample(rtt: Int?, loss: Double?): Boolean {
+        val bad = (rtt ?: 0) >= 420 || (loss ?: 0.0) >= .08
+        val healthy = (rtt != null || loss != null) && (rtt ?: 0) < 240 && (loss ?: 0.0) < .03
+        streak = if (if (limited) healthy else bad) streak + 1 else 0
+        if (streak >= (if (limited) 4 else 2)) {
+            limited = !limited
+            streak = 0
+        }
+        return limited
+    }
+}

@@ -253,6 +253,29 @@ for(const kind of ['audio','video'])test(kind+' call transmits and receives RTP 
     if(subscribed.length===tracks.length&&published.length===tracks.length)break;
     await new Promise(r=>setTimeout(r,150))
    }
+   if(kind==='video'){
+     const camera=ui.local.getVideoTracks()[0],mic=ui.local.getAudioTracks()[0];
+     camera.enabled=false;mic.enabled=false;
+     const canvas=document.createElement('canvas');
+     canvas.width=360;canvas.height=640;
+     const screen=canvas.captureStream(10);
+     navigator.mediaDevices.getDisplayMedia=async()=>screen;
+     const sender=ui.pub.getSenders().find(s=>s.track.kind==='video');
+     await ui.toggleDisplay();
+     if(sender.track!==screen.getVideoTracks()[0]||mic.enabled)throw Error('screen replacement failed');
+     canvas.getContext('2d').fillRect(0,0,360,640);
+     const focus=document.querySelector('.focus-video');
+     focus.click();
+     if(!document.querySelector('#videos .focused'))throw Error('video not focused');
+     focus.click();
+     await ui.toggleDisplay();
+     if(sender.track!==camera||camera.enabled||mic.enabled||screen.active)throw Error('camera privacy state lost');
+     const next=canvas.captureStream(10);
+     navigator.mediaDevices.getDisplayMedia=async()=>next;
+     await ui.toggleDisplay();
+     if(sender.track!==next.getVideoTracks()[0])throw Error('repeat capture failed');
+     tracks.push(...next.getTracks())
+   }
    ui.leave();
    return {published,subscribed,stopped:tracks.every(t=>t.readyState==='ended'),notices}
   }finally{ui.cleanup();rx.close();tx.close()}
