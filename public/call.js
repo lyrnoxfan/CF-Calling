@@ -1,4 +1,4 @@
-import {identityLabel} from './identity.js';
+import {identityLabel,appendPerson} from './identity.js';
 import {roundTripMs,VideoBudget} from './live-path.js';
 const $=id=>document.getElementById(id);
 function label(id,value){
@@ -405,8 +405,8 @@ export class CallUI {
    this.closePC('sub');
    for(const [id,stream] of this.streams){
      const figure=$('peer-'+id);
-     const video=figure?.querySelector('video');
-     if(video){video.pause();video.srcObject=null}
+     const media=figure?.querySelector('video,audio');
+     if(media){media.pause();media.srcObject=null}
      for(const track of stream.getTracks())track.stop();
      figure?.remove()
    }
@@ -431,12 +431,19 @@ export class CallUI {
    let stream=this.streams.get(member.id);
    if(!stream){
      stream=new MediaStream();this.streams.set(member.id,stream);
-     const figure=document.createElement('figure'),video=document.createElement('video'),cap=document.createElement('figcaption');
+     const voice=this.call.kind==='audio';
+     const figure=document.createElement('figure'),cap=document.createElement('figcaption');
+     const media=document.createElement(voice?'audio':'video');
      figure.id='peer-'+member.id;
-     video.autoplay=true;video.playsInline=true;video.controls=true;
-     cap.textContent=identityLabel(member.nickname,member.id);
-     figure.append(video,cap);
-     if(this.call.kind==='video'){
+     media.autoplay=true;media.playsInline=true;media.controls=true;
+     const identity=identityLabel(member.nickname,member.id);
+     media.setAttribute('aria-label',identity);
+     if(voice){
+       appendPerson(cap,member);
+       figure.append(cap,media)
+     }else{
+       cap.textContent=identity;
+       figure.append(media,cap);
        const pin=document.createElement('button');
        pin.type='button';pin.className='focus-video';pin.textContent='放大';
        pin.setAttribute('aria-label','放大 '+cap.textContent);
@@ -447,8 +454,8 @@ export class CallUI {
      $('videos').append(figure);
      if(this.focusedMember===member.id)this.focusMember(member.id);
      stream.addTrack(event.track);
-     video.srcObject=stream;
-     video.play().catch(e=>{
+     media.srcObject=stream;
+     media.play().catch(e=>{
        if(this.sub===sub&&e.name==='NotAllowedError'){this.fold(false);this.notice('点击对方的播放按钮即可收听')}
      })
    }else stream.addTrack(event.track);

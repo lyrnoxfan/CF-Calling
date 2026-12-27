@@ -867,3 +867,46 @@ test('online resumes a failed ready request even when the old transport is conne
   });
   assert.equal(resets,2);
 });
+
+test('voice calls pair native playback with stable identities and keep a scrollable list in landscape',async t=>{
+  const {page}=await fixture(t);
+  await page.evaluate(async()=>{
+    const {CallUI}=await import('/call.js');
+    const ui=window.voice=new CallUI({self:()=>({id:'me'}),room:()=> 'lobby',notice:()=>{}});
+    clearInterval(ui.poll);
+    const ctx=window.voiceContext=new AudioContext();
+    const stream=()=>ctx.createMediaStreamDestination().stream;
+    ui.local=stream();ui.joined=true;ui.sub={close(){}};
+    ui.call={kind:'audio',members:Array.from({length:8},(_,i)=>({id:'member0'+i,nickname:'同学'.repeat(16)}))};
+    ui.draw();
+    for(const member of ui.call.members.slice(1)){
+      ui.midMap.set(member.id,member);
+      ui.receive(ui.sub,{transceiver:{mid:member.id},track:stream().getAudioTracks()[0]});
+    }
+  });
+  const player=page.locator('#peer-member01 audio');
+  assert.match(await player.getAttribute('aria-label'),/#member01$/);
+  assert.equal(await page.locator('#peer-member07 small').textContent(),'#member07');
+  for(const [width,height] of [[320,640],[375,320],[510,320],[667,320],[1220,800]]){
+    await page.setViewportSize({width,height});
+    await page.waitForFunction(()=>{
+      const list=document.getElementById('videos');
+      return list.clientHeight>=54&&list.scrollWidth<=list.clientWidth&&
+        [...list.querySelectorAll('audio')].every(el=>el.controls&&el.clientHeight>=40)&&
+        document.getElementById('hangup').getBoundingClientRect().bottom<=innerHeight;
+    });
+    await page.locator('#peer-member07 audio').scrollIntoViewIfNeeded();
+    assert.ok(await page.locator('#peer-member07 audio').evaluate(el=>{
+      const box=el.getBoundingClientRect(),list=el.closest('#videos').getBoundingClientRect();
+      return box.top>=list.top-1&&box.bottom<=list.bottom+1&&
+        document.elementFromPoint(box.x+15,box.y+22)===el;
+    }));
+  }
+  await page.click('#foldCall');
+  assert.ok(await player.evaluate(el=>el.srcObject.active&&el.closest('#videos').inert));
+  assert.ok(await player.evaluate(el=>{
+    const stream=el.srcObject;
+    window.voice.cleanup();
+    return !stream.active&&!el.srcObject;
+  }));
+});

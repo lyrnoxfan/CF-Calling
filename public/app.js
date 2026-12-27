@@ -1,7 +1,7 @@
 import {workspace} from './workspace.js';
 import {createAlerts,createOutbox,quoteOf,splitQuote} from './messaging.js';
 import {LiveTools} from './live.js';
-import {identityLabel} from './identity.js';
+import {identityLabel,avatarInitial,avatarColor,segmenter,appendPerson} from './identity.js';
 import {CallUI} from './call.js';
 const $=id=>document.getElementById(id);
 let self,room=new URL(location.href).searchParams.get('room')||localStorage.getItem('chat-room')||'lobby';if(!/^[a-zA-Z0-9-]{1,80}$/.test(room))room='lobby';
@@ -69,14 +69,11 @@ function identity(){
   sessionId=self.id; $('identity').textContent=identityLabel(self.nickname,self.id)+' · '+label+'会话';$('nickname').value=self.nickname }
 function newEl(tag,cls,value){const e=document.createElement(tag);if(cls)e.className=cls;if(value!==undefined)e.textContent=value;return e}
 async function mediaURL(m){const rid=room;return (await api(`/api/r/${rid}/download/${m.id}`)).url}
-const avatarColors=['#C66A3A','#4E8C8A','#7C6BB0','#C99A3E','#5A9E6F','#B5546A'];
-function avatarColor(name){let h=2166136261;for(const ch of name)h=Math.imul(h^ch.codePointAt(0),16777619);return avatarColors[(h>>>0)%avatarColors.length]}
 function localDay(value){const d=new Date(value);return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`}
 function dayLabel(value){const d=new Date(value),today=new Date(),yesterday=new Date();yesterday.setDate(today.getDate()-1);if(localDay(d)===localDay(today))return '今天';if(localDay(d)===localDay(yesterday))return '昨天';return new Intl.DateTimeFormat('zh-CN',{year:d.getFullYear()===today.getFullYear()?undefined:'numeric',month:'long',day:'numeric'}).format(d)}
 function messageKey(m){return JSON.stringify([m.id,m.authorId,m.nickname,m.created,m.kind,m.deleted,m.text,m.filename,m.size,m.duration,m.mine])}
 // Reference artwork is locally bundled; Unicode text remains the wire format for older clients.
 const referenceEmoji=new Map([["😀","000.png"],["🥺","001.png"],["😍","002.png"],["😠","003.png"],["😎","004.png"],["😭","005.png"],["😊","006.png"],["🤐","007.png"],["😴","008.png"],["😣","009.png"],["🥵","010.png"],["😡","011.png"],["😜","012.png"],["😁","013.png"],["😲","014.png"],["☹️","015.png"],["😟","016.png"],["🤣","017.png"],["🥹","018.png"],["🤭","019.png"],["☺️","020.png"],["😯","021.png"],["😕","022.png"],["😑","023.png"],["😰","024.png"],["😄","025.png"],["❓","026.png"],["🤫","027.png"],["😵","028.png"],["😢","029.png"],["💀","030.png"],["🤯","031.png"],["🫢","032.png"],["😓","033.png"],["😮‍💨","034.png"],["🙏","035.png"],["😬","036.png"],["😚","037.png"],["🤗","038.png"],["😔","039.png"],["😞","040.png"],["😏","041.png"],["😘","042.png"],["😆","043.png"],["😷","044.png"],["😳","045.png"],["😂","046.png"],["😱","047.png"],["😌","048.png"],["😒","049.png"],["🙋","050.png"],["🙈","051.png"],["😋","052.png"],["😈","053.png"],["🫣","054.png"],["🫠","055.png"],["💋","056.png"],["❤️","057.png"],["💔","058.png"],["🧍","059.png"],["👍","060.png"],["👎","061.png"],["🤝","062.png"],["✌️","063.png"],["🤞","064.png"],["🤙","065.png"],["✊","066.png"],["👌","067.png"],["🍺","068.png"],["☕","069.png"],["🎂","070.png"],["🌹","071.png"],["🥀","072.png"],["🔪","073.png"],["💣","074.png"],["💩","075.png"],["🌙","076.png"],["🌞","077.png"],["🎉","078.png"],["🎁","079.png"],["🧧","080.png"],["🀅","081.png"],["🧨","082.png"],["🎆","083.png"],["🧯","084.png"],["🐷","085.png"],["🐧","086.png"]]);
-const segmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter(undefined,{granularity:'grapheme'}):null;
 function renderTextWithEmoji(node,text){const pieces=segmenter?segmenter.segment(text):text;let plain='';const flush=()=>{if(plain){node.append(document.createTextNode(plain));plain=''}};for(const piece of pieces){const part=segmenter?piece.segment:piece;const asset=referenceEmoji.get(part);if(asset){flush();const img=document.createElement('img');img.className='inline-emoji';img.src='/emoji-ref/'+asset;img.alt=part;img.draggable=false;node.append(img)}else plain+=part}flush()}
 function messageLabel(m){return identityLabel(m.nickname,m.authorId)}
 // Tickets live for only a minute. Request them near the viewport, not for every
@@ -150,21 +147,10 @@ function renderText(bubble,text){
   bubble.append(card);
   renderTextWithEmoji(bubble,quote.body)
 }
-function avatarInitial(name){
-  const trimmed=name?.trim()||'?';
-  return (segmenter?[...segmenter.segment(trimmed)][0].segment:Array.from(trimmed)[0]).toUpperCase()
-}
 function personRow(peer,style){
   const row=newEl('button',style),name=peer.nickname||'匿名用户',me=peer.id===self?.id;
   row.type='button';
-  const avatar=newEl('span','person-avatar',avatarInitial(name));
-  avatar.style.backgroundColor=avatarColor(peer.id||name);
-  avatar.setAttribute('aria-hidden','true');
-  const summary=newEl('span','person-summary');
-  const title=newEl('strong','',name+(me?'（我）':''));
-  title.dir='auto';
-  summary.append(title,newEl('small','','#'+peer.id.slice(0,8)));
-  row.append(avatar,summary);
+  appendPerson(row,peer,me);
   row.setAttribute('aria-label',identityLabel(name,peer.id)+(me?'（我）':''));
   return row
 }
