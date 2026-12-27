@@ -142,7 +142,8 @@ export class CallUI {
      label('callerAvatar',avatarInitial(caller?.nickname||'访'));
      $('callerAvatar').style.backgroundColor=avatarColor(c.owner)
    }
-   label('callInfo',incoming?caller?.nickname||'收到通话邀请':(c.target?'一对一':'多人')+kind+' · '+c.members.length+' 人');
+   const heading=this.display?'正在共享屏幕':(c.target?'一对一':'多人')+kind;
+   label('callInfo',incoming?caller?.nickname||'收到通话邀请':heading+' · '+c.members.length+' 人');
    $('callTime').hidden=!!incoming;
    label('callTime',Math.floor(elapsed/60)+':'+String(elapsed%60).padStart(2,'0'));
    const invite=incoming?'#'+c.owner.slice(0,8)+' · 邀请你'+kind+'通话':'等待加入';
@@ -163,7 +164,10 @@ export class CallUI {
      share.hidden=!this.joined||c.kind!=='video'||!navigator.mediaDevices?.getDisplayMedia;
      share.disabled=!!(this.switching||this.flipping||(!this.display&&(!this.pub||this.recovering||this.busy)));
      share.setAttribute('aria-pressed',String(!!this.display));
-     share.querySelector('span').textContent=this.display?'停止共享':'共享屏幕';
+     const shareText=this.display?'停止共享':'共享屏幕';
+     share.title=shareText;
+     const caption=share.querySelector('span');
+     if(caption.textContent!==shareText)caption.textContent=shareText;
      $('callPanel').classList.toggle('sharing',!!this.display);
      if(this.display||this.switching)$('camera').hidden=$('flip').hidden=true
    }

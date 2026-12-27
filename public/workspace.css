@@ -761,9 +761,21 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
 
 /* Keep the other streams playing when reading a shared screen. */
 #callLatency[data-limited=true]{color:var(--ink);background:var(--other);border-radius:10px;padding:4px 8px}
-#callShare[aria-pressed=true]{background:#b63247;color:white}
+#callShare[aria-pressed=true]{color:var(--danger);background:color-mix(in srgb,var(--danger) 12%,var(--other))}
+#callShare[aria-pressed=true] .share-start,#callShare[aria-pressed=false] .share-stop{display:none}
+.call-panel.sharing #callInfo{color:var(--green)}
+.call-panel.sharing:not([data-phase=recovering]) .call-live-dot{border-radius:3px}
 .call-panel.sharing #videos #localVideo{display:none}
-.call-panel.sharing #callState::before{content:"正在共享屏幕 · ";color:var(--green);font-weight:650}
+@media(max-width:520px){
+ .call-panel.sharing.is-folded #callInfo{display:block}
+ .call-panel.sharing.is-folded #callState{display:none}
+}
+@media(max-width:375px){
+ .call-panel.sharing.is-folded:not(:has(#callRetry:not([hidden]))) #callShare{width:auto;padding-inline:8px}
+ .call-panel.sharing.is-folded:not(:has(#callRetry:not([hidden]))) #callShare span{
+  position:static;width:auto;height:auto;clip-path:none;font-size:12px
+ }
+}
 .call-panel.is-folded #callShare[aria-pressed=false]{display:none}
 
 /* Keep the participant controls outside the shared image. */
@@ -809,6 +821,11 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
  .call-panel[data-kind=video] .call-control svg{width:19px;height:19px}
  .call-panel.is-fullscreen #videos{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))}
 }
+@media(max-width:700px),(max-height:480px){
+ .call-panel[data-kind=video]:not(.is-folded) .controls:has(#callRetry:not([hidden])):has(#camera:not([hidden])):has(#callShare:not([hidden])) .call-control{
+  flex:1 1 22%;flex-direction:column;gap:2px;min-width:0;padding:5px 0;font-size:11px
+ }
+}
 @media(max-height:480px) and (min-width:510px){
  .call-panel[data-kind=video]:not(.is-folded,.incoming) .call-control{flex:1;flex-direction:column;padding:4px 0;font-size:11px;gap:1px}
  .call-panel.is-fullscreen{padding-block:calc(4px + env(safe-area-inset-top)) calc(5px + env(safe-area-inset-bottom))}
@@ -828,6 +845,18 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
   gap:4px;border:0;padding:0;margin:4px 0 0;align-self:center
  }
  .call-panel[data-kind=video]:not(.is-fullscreen,.is-folded,.incoming) .call-control{flex:1 1 29%}
+}
+
+/* A sender without remote pictures has no visible tile to reserve a column for. */
+.call-panel.sharing:not(.is-fullscreen,.is-folded) #videos:not(:has(figure:not(#localVideo))){display:none}
+@media(max-height:480px) and (min-width:510px){
+ .call-panel.sharing[data-kind=video]:not(.is-fullscreen,.is-folded):not(:has(#videos figure:not(#localVideo))){
+  grid-template-columns:minmax(0,1fr) minmax(240px,50%);grid-template-rows:auto;align-items:center;
+  min-height:0;padding:8px 12px
+ }
+ .call-panel.sharing[data-kind=video]:not(.is-fullscreen,.is-folded):not(:has(#videos figure:not(#localVideo))) .controls{
+  margin:0
+ }
 }
 
 /* Keep attachment feedback inside the originating message. */

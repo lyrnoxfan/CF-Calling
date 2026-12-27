@@ -1276,3 +1276,37 @@ test('an overdue publisher disconnect during ready is retried without discarding
     return retry;
   }),true);
 });
+
+test('screen sharing keeps stop, hangup and receiver retry distinct when folded or alone',async t=>{
+  const page=await groupVideo(t);
+  await page.evaluate(()=>{
+    const ui=window.groupCall;
+    ui.closeSubscriber();
+    ui.display=document.createElement('canvas').captureStream().getVideoTracks()[0];
+    ui.receiverIssue='暂时无法接收对方的媒体';
+    ui.manualRetry=true;
+    ui.draw();
+  });
+  assert.match(await page.textContent('#callInfo'),/正在共享屏幕/);
+  assert.ok(await page.isVisible('#callShare .share-stop'));
+  assert.equal(await page.isVisible('#callShare .share-start'),false);
+  for(const [width,height] of [[320,640],[390,844],[568,320],[724,350],[1220,800]]){
+    await page.setViewportSize({width,height});
+    for(const folded of [false,true]){
+      await page.evaluate(f=>groupCall.fold(f),folded);
+      if(!folded)assert.equal(await page.isVisible('#videos'),false);
+      assert.ok(await page.locator('#callPanel').evaluate(panel=>{
+        const buttons=['#callRetry','#foldCall','#callShare','#hangup'].map(s=>panel.querySelector(s));
+        return panel.scrollWidth<=panel.clientWidth&&buttons.every(button=>{
+          const r=button.getBoundingClientRect();
+          return r.width>=42&&r.height>=42&&button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+        })
+      }),JSON.stringify({width,folded}));
+      assert.ok(await page.getByRole('button',{name:'重新接收'}).isVisible());
+    }
+  }
+  await page.click('#callShare');
+  assert.equal(await page.locator('#callShare').getAttribute('aria-pressed'),'false');
+  assert.ok(await page.isVisible('#callRetry svg'));
+  assert.match(await page.textContent('#callInfo'),/多人视频/);
+});
