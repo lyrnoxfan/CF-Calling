@@ -272,7 +272,13 @@ export class LiveTools {
    }catch(e){this.fail(e,s)}
   };
   dc.onbufferedamountlow=()=>this.pump(s).catch(e=>this.fail(e,s));
-  dc.onerror=()=>{if(this.active===s)this.stop('传输通道异常，文件保存结果未确认',true)};
+  dc.onerror=()=>{
+   if(this.active!==s)return;
+   // A peer can close SCTP while the save picker is still open. No bytes
+   // have been requested, so there is no ambiguous save result yet.
+   const beforeSave=s.direction==='receive'&&['save','picking'].includes(s.phase);
+   this.stop(beforeSave?'传输连接已结束，未接收文件':'传输通道异常，文件保存结果未确认',true)
+  };
   dc.onclose=()=>{if(this.active===s)this.stop('传输连接已结束',true)};
   // Refuse messages beyond the agreed receive window before enqueuing writes.
   dc.onmessage=e=>{if(this.active!==s)return;const data=e.data;if(data instanceof ArrayBuffer){s.pending=(s.pending||0)+data.byteLength;if(data.byteLength<1||data.byteLength>CHUNK||s.pending>WINDOW){this.stop('文件分块无效',true);return}}

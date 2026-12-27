@@ -75,7 +75,7 @@ test('a dismissed old picker must not cancel a new transfer', {timeout:55000}, a
   await close(pa);
   // The data channel may close before the WebSocket end signal arrives.
   await pb.waitForFunction(()=>document.querySelector('#liveSetup').hidden===false);
-  assert.match(await pb.textContent('#liveStatus'),/已拒绝或结束|传输连接已结束/);
+  assert.match(await pb.textContent('#liveStatus'),/^(对方已结束传输|传输连接已结束(，未接收文件)?)$/);
   await close(pb);
   await offerBytes('new.bin',Buffer.from('new'));
   await pb.evaluate(async()=>{window.rejectOldPicker(new DOMException('用户取消','AbortError'));await new Promise(r=>setTimeout(r,0))});
@@ -147,7 +147,7 @@ for(const mode of ['direct','relay'])test(`${mode}: real desktop screen-capture 
  const page=await pa.context().newPage();await page.setContent('<title>Live QA source</title><h1>Live screen capture QA</h1><p>Virtual desktop Chromium tab</p>');await pa.bringToFront();
  await openTool(pa,'#liveScreenMenu');await pa.locator('#liveMode').selectOption(mode);await openSession(pa);await pa.bringToFront();await pa.locator('#liveCapture').click();
  await pb.waitForFunction(()=>{const v=document.getElementById('liveVideo');return v.videoWidth>0&&v.currentTime>0});
- await pa.locator('#liveCancel').click();await dialogStatus(pb,'已拒绝或结束');assert.equal(await pb.locator('#liveVideo').isVisible(),false);await close(pb);await page.close();
+ await pa.locator('#liveCancel').click();await dialogStatus(pb,'屏幕共享已结束');assert.equal(await pb.locator('#liveVideo').isVisible(),false);await close(pb);await page.close();
 });
 
 test('desktop shortcut shares a simulated screen over WebRTC and stops the source track', {timeout:45000}, async()=>{
@@ -179,7 +179,7 @@ test('desktop shortcut shares a simulated screen over WebRTC and stops the sourc
   await pa.click('#liveCapture');
   await pb.waitForFunction(()=>{const v=document.querySelector('#liveVideo');return v.videoWidth>0&&v.currentTime>0});
   assert.deepEqual(await pa.evaluate(()=>window.pickerOptions),{video:true,audio:false});
-  await pa.click('#liveCancel');await dialogStatus(pb,'已拒绝或结束');
+  await pa.click('#liveCancel');await dialogStatus(pb,'屏幕共享已结束');
   assert.equal(await pa.evaluate(()=>window.sharedTrack.readyState),'ended');
   assert.equal(await pb.isVisible('#liveVideo'),false);
  }finally{await pa.evaluate(()=>window.restorePicker())}
