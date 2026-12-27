@@ -70,6 +70,7 @@ export class CallUI {
    }
    if(this.call&&this.call.id!==c.id)this.cleanup();
    this.call=c;
+   if(this.focusedMember&&!c.members.some(m=>m.id===this.focusedMember))this.focusMember(null);
    if(c.cap)this.cap=c.cap;
    if(this.joined&&!c.joined){
      this.cleanup();
@@ -386,6 +387,18 @@ export class CallUI {
    }
    this.streams.clear();this.midMap.clear();this.subscribed.clear()
  }
+ focusMember(id){
+   // The subscriber can be rebuilt even when the selected member stays in the call.
+   this.focusedMember=id;
+   for(const button of $('videos').querySelectorAll('.focus-video')){
+     const figure=button.parentElement,active=id!=null&&figure.id==='peer-'+id;
+     figure.classList.toggle('focused',active);
+     button.setAttribute('aria-pressed',String(active));
+     button.textContent=active?'还原':'放大';
+     button.setAttribute('aria-label',button.textContent+' '+figure.querySelector('figcaption').textContent)
+   }
+   $('videos').scrollTop=0
+ }
  receive(sub,event){
    if(sub!==this.sub)return;
    const member=this.midMap.get(event.transceiver.mid);
@@ -403,20 +416,11 @@ export class CallUI {
        pin.type='button';pin.className='focus-video';pin.textContent='放大';
        pin.setAttribute('aria-label','放大 '+cap.textContent);
        pin.setAttribute('aria-pressed','false');
-       pin.onclick=()=>{
-         const focused=!figure.classList.contains('focused');
-         for(const item of $('videos').querySelectorAll('.focus-video')){
-           const active=focused&&item===pin;
-           item.parentElement.classList.toggle('focused',active);
-           item.setAttribute('aria-pressed',String(active));
-           item.textContent=active?'还原':'放大';
-           item.setAttribute('aria-label',item.textContent+' '+item.parentElement.querySelector('figcaption').textContent)
-         }
-         $('videos').scrollTop=0
-       };
+       pin.onclick=()=>this.focusMember(this.focusedMember===member.id?null:member.id);
        figure.append(pin)
      }
      $('videos').append(figure);
+     if(this.focusedMember===member.id)this.focusMember(member.id);
      stream.addTrack(event.track);
      video.srcObject=stream;
      video.play().catch(e=>{
@@ -552,7 +556,7 @@ export class CallUI {
  }
  cleanup(){
    this.epoch++;this.refreshTicket=null;this.cap=null;this.busy=false;this.connectedAt=undefined;
-   this.flipping=false;this.syncing=false;this.recovering=false;this.again=false;
+   this.flipping=false;this.syncing=false;this.recovering=false;this.again=false;this.focusedMember=null;
    this.exitFullscreen();this.fold(false);this.joined=false;
    for(const timer of [this.heart,this.expiry,this.subRetry,this.pubRetry])clearTimeout(timer);
    clearInterval(this.timer);clearInterval(this.latencyTimer);

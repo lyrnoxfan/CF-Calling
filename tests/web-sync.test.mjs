@@ -575,3 +575,45 @@ test('a file cannot silently switch recipients when the selected peer disconnect
   await page.selectOption('#livePeer','bob-2');
   assert.ok(await page.isEnabled('#liveStart'))
 });
+
+async function groupVideo(t){
+  const {page}=await fixture(t);
+  await page.evaluate(async()=>{
+    const {CallUI}=await import('/call.js');
+    const ui=window.groupCall=new CallUI({self:()=>({id:'me',nickname:'我'}),room:()=> 'lobby'});
+    clearInterval(ui.poll);
+    const video=()=>document.createElement('canvas').captureStream(1).getVideoTracks()[0];
+    ui.call={id:'group',owner:'me',kind:'video',joined:true,members:[]};
+    ui.joined=true;
+    ui.local=new MediaStream([video()]);
+    ui.localView();
+    window.setPeers=async ids=>{
+      const members=ids.map(id=>({id,nickname:'同学',tracks:[{kind:'video'}]}));
+      await ui.refresh({call:{...ui.call,members}});
+      ui.closeSubscriber();
+      ui.sub={close(){}};
+      for(const peer of members){
+        ui.midMap.set(peer.id,peer);
+        ui.receive(ui.sub,{transceiver:{mid:peer.id},track:video()});
+      }
+    };
+    await window.setPeers(['one','two']);
+  });
+  return page;
+}
+
+test('video focus follows a member across subscriber rebuilds and clears on departure',async t=>{
+  const page=await groupVideo(t);
+  await page.click('#peer-two .focus-video');
+  await page.evaluate(()=>window.setPeers(['three','two']));
+  assert.deepEqual(await page.locator('#videos .focused').evaluateAll(items=>items.map(el=>el.id)),['peer-two']);
+  const button=page.locator('#peer-two .focus-video');
+  assert.equal(await button.getAttribute('aria-pressed'),'true');
+  assert.match(await button.getAttribute('aria-label'),/^还原 .*#two/);
+  await page.evaluate(()=>window.setPeers(['three']));
+  await page.evaluate(()=>window.setPeers(['two','three']));
+  assert.equal(await page.locator('#videos .focused').count(),0);
+  await button.click();
+  await page.evaluate(()=>window.groupCall.cleanup());
+  assert.equal(await page.locator('#videos figure').count(),0);
+});
