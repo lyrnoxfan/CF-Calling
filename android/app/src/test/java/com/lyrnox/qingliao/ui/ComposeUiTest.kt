@@ -70,7 +70,7 @@ class ComposeUiTest {
             var state by remember { mutableStateOf(CallUiState(kind = "video", phase = CallPhase.CONNECTING)) }
             QingliaoTheme(darkTheme = true) {
                 CallOverlay(
-                    state, "很长的群聊名称".repeat(10), null, null, null,
+                    state, "很长的群聊名称".repeat(10), null, null,
                     onToggleMic = { state = state.copy(micEnabled = !state.micEnabled) },
                     onToggleCamera = { state = state.copy(cameraEnabled = !state.cameraEnabled) },
                     onEnd = { closed = true },
@@ -92,7 +92,7 @@ class ComposeUiTest {
             QingliaoTheme(darkTheme = false) {
                 CallOverlay(
                     CallUiState(phase = CallPhase.FAILED, error = "连接超时"),
-                    "同学", null, null, null, {}, {}, { closed = true },
+                    "同学", null, null, {}, {}, { closed = true },
                 )
             }
         }
