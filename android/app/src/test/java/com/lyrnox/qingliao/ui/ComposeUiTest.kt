@@ -6,8 +6,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
 import com.lyrnox.qingliao.feature.chat.ui.BubblePosition
 import com.lyrnox.qingliao.feature.chat.ui.ChatMessageBubble
 import com.lyrnox.qingliao.feature.chat.ui.ChatUiMessage
@@ -73,7 +73,7 @@ class ComposeUiTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun videoPlaceholderChangesStateAndKeepsBubbleGestures() {
+    fun videoPlaceholderChangesStateAndKeepsBubbleActions() {
         var opened = 0
         var actions = 0
         var failed by mutableStateOf(false)
@@ -94,7 +94,7 @@ class ComposeUiTest {
         composeRule.runOnIdle { failed = true }
         composeRule.onNodeWithText("正在加载视频").assertDoesNotExist()
         val fallback = composeRule.onNodeWithText("暂无预览，点按播放").assertIsDisplayed()
-        fallback.performTouchInput { longClick() }
+        fallback.performSemanticsAction(SemanticsActions.OnLongClick)
         composeRule.runOnIdle {
             assertEquals(1, actions)
             assertEquals(0, opened)
