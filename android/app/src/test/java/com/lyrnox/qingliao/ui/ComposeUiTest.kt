@@ -25,6 +25,7 @@ import com.lyrnox.qingliao.feature.auth.AuthEvent
 import com.lyrnox.qingliao.feature.auth.AuthScreen
 import com.lyrnox.qingliao.feature.auth.AuthUiState
 import com.lyrnox.qingliao.feature.call.CallOverlay
+import com.lyrnox.qingliao.feature.call.IncomingCallDialog
 import com.lyrnox.qingliao.feature.call.CallUiState
 import com.lyrnox.qingliao.feature.call.CallPhase
 import com.lyrnox.qingliao.feature.chat.ui.ChatEmptyState
@@ -171,6 +172,45 @@ class ComposeUiTest {
         composeRule.onNodeWithText("结束 08:00").assertIsDisplayed()
         composeRule.onNodeWithText("定时免打扰").performClick()
         composeRule.onNodeWithText("开始 22:00").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h600dp")
+    fun incomingVideoShowsTheShortIdAndLocksBothActionsDuringDecline() {
+        var accepted = false
+        composeRule.setContent {
+            var declining by remember { mutableStateOf(false) }
+            QingliaoTheme(darkTheme = true) {
+                IncomingCallDialog(
+                    caller = "很长的昵称".repeat(8), owner = "abcd1234-other",
+                    video = true, declining = declining,
+                    onAccept = { accepted = true }, onDecline = { declining = true },
+                )
+            }
+        }
+        composeRule.onNodeWithText("视频通话邀请").assertIsDisplayed()
+        composeRule.onNodeWithText("#abcd1234").assertIsDisplayed()
+        composeRule.onNodeWithText("拒绝").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("拒绝中…").assertIsNotEnabled()
+        composeRule.onNodeWithText("接听").assertIsNotEnabled()
+        assertFalse(accepted)
+    }
+
+    @Test
+    fun incomingVoiceCallRequiresExplicitAcceptance() {
+        var accepted = false
+        composeRule.setContent {
+            QingliaoTheme(darkTheme = false) {
+                IncomingCallDialog(
+                    caller = "同学", owner = "abcd1234", video = false, declining = false,
+                    onAccept = { accepted = true }, onDecline = {},
+                )
+            }
+        }
+        composeRule.onNodeWithText("语音通话邀请").assertIsDisplayed()
+        assertFalse(accepted)
+        composeRule.onNodeWithText("接听").assertIsDisplayed().performClick()
+        assertTrue(accepted)
     }
 
     @Test

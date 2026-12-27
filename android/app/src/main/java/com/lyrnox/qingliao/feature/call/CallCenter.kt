@@ -19,6 +19,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lyrnox.qingliao.QingliaoApplication
+import com.lyrnox.qingliao.core.ui.Avatar
 import com.lyrnox.qingliao.core.ui.SegmentedTabs
 import com.lyrnox.qingliao.core.network.ApiException
 import com.lyrnox.qingliao.feature.chat.ui.ChatIcons
@@ -186,6 +187,52 @@ private fun CallRow(
 }
 
 internal data class DialRequest(val kind: String, val title: String, val target: String? = null, val callId: String? = null)
+
+@Composable
+internal fun IncomingCallDialog(
+    caller: String,
+    owner: String,
+    video: Boolean,
+    declining: Boolean,
+    onAccept: () -> Unit,
+    onDecline: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    AlertDialog(
+        onDismissRequest = {},
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(if (video) ChatIcons.Video else ChatIcons.Phone, null, tint = colors.primary)
+                Text(if (video) "视频通话邀请" else "语音通话邀请", style = MaterialTheme.typography.titleLarge)
+            }
+        },
+        text = {
+            Row(
+                Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(18.dp)).padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Avatar(name = caller, size = 46.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(caller, style = MaterialTheme.typography.titleMedium, color = colors.onSurface,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("#" + owner.take(8), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onAccept, enabled = !declining, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("接听")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDecline, enabled = !declining, modifier = Modifier.heightIn(min = 48.dp),
+                colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
+            ) { Text(if (declining) "拒绝中…" else "拒绝") }
+        },
+    )
+}
 
 @Composable
 internal fun ChooseCallDialog(

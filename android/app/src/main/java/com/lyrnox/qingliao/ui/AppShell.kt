@@ -124,6 +124,7 @@ import com.lyrnox.qingliao.data.model.AuthState
 import com.lyrnox.qingliao.data.model.MediaRef
 import com.lyrnox.qingliao.feature.call.CallCenter
 import com.lyrnox.qingliao.feature.call.ChooseCallDialog
+import com.lyrnox.qingliao.feature.call.IncomingCallDialog
 import com.lyrnox.qingliao.core.network.isDirectRoom
 import com.lyrnox.qingliao.feature.call.DialRequest
 import com.lyrnox.qingliao.feature.chat.ui.ChatIcons
@@ -891,6 +892,7 @@ private fun RepositoryChatPane(
     var callSession by remember { mutableStateOf<CallSession?>(null) }
     var localCallTrack by remember { mutableStateOf<VideoTrack?>(null) }
     var localCallEgl by remember { mutableStateOf<EglBase.Context?>(null) }
+    var decliningCall by remember(roomId) { mutableStateOf(false) }
     var pendingCall by remember { mutableStateOf<JSONObject?>(null) }
     var pendingDial by remember { mutableStateOf<DialRequest?>(null) }
     var choosing by remember { mutableStateOf<String?>(null) }
@@ -935,8 +937,9 @@ private fun RepositoryChatPane(
     val currentCall by rememberUpdatedState(callSession)
     DisposableEffect(Unit) { onDispose { currentCall?.stop() } }
 
-    LaunchedEffect(roomId, chatEpoch, lifecycle, callSession, pendingDial) {
-        if (callSession != null || pendingDial != null) return@LaunchedEffect
+    // Cancel any outstanding snapshot while declining so it cannot restore the invitation.
+    LaunchedEffect(roomId, chatEpoch, lifecycle, callSession, pendingDial, decliningCall) {
+        if (callSession != null || pendingDial != null || decliningCall) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             var interval = 3000L
             while (isActive) {
@@ -1052,27 +1055,32 @@ private fun RepositoryChatPane(
         val inviteKind = invite.optString("kind", "audio")
         val owner = invite.optString("owner")
         val caller = chat.members.firstOrNull { it.id == owner }?.nickname ?: "在线成员"
-        AlertDialog(
-            onDismissRequest = {},
-            title = { Text(if (inviteKind == "video") "视频通话邀请" else "语音通话邀请") },
-            text = { Text("$caller · #${owner.take(8)} 邀请你通话") },
-            confirmButton = {
-                TextButton(onClick = {
-                    val id = invite.optString("id")
+        val id = invite.optString("id")
+        IncomingCallDialog(
+            caller = caller, owner = owner, video = inviteKind == "video", declining = decliningCall,
+            onAccept = {
+                if (!decliningCall && pendingCall?.optString("id") == id) {
                     pendingCall = null
                     requestCall(DialRequest(inviteKind, caller, callId = id))
-                }) { Text("接听") }
+                }
             },
-            dismissButton = {
-                TextButton(onClick = {
-                    val id = invite.optString("id")
-                    pendingCall = null
+            onDecline = {
+                if (!decliningCall && pendingCall?.optString("id") == id) {
+                    decliningCall = true
                     scope.launch {
-                        runCatching {
+                        try {
                             container.api.callApi(roomId, "call-decline", JSONObject().put("callId", id), null)
+                            if (pendingCall?.optString("id") == id) pendingCall = null
+                            if (existing?.optString("id") == id) existing = null
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            Toast.makeText(context, "未能确认拒绝，请稍后重试", Toast.LENGTH_SHORT).show()
+                        } finally {
+                            decliningCall = false
                         }
                     }
-                }) { Text("拒绝") }
+                }
             },
         )
     }
