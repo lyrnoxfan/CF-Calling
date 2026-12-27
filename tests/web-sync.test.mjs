@@ -58,7 +58,7 @@ test('room switches isolate drafts and narrow screens keep emoji and send contro
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&document.querySelector('#send').getBoundingClientRect().right<=innerWidth));
   await page.setViewportSize({width:390,height:360});await page.click('#emojiToggle');
   assert.ok(await page.locator('#emojiPicker').evaluate(e=>{
-    const r=e.getBoundingClientRect();return r.top>=document.querySelector('.topbar').getBoundingClientRect().bottom-1&&r.bottom<=innerHeight&&e.scrollHeight>e.clientHeight;
+    const r=e.getBoundingClientRect(),grid=document.querySelector('#emojiGrid');return r.top>=document.querySelector('.topbar').getBoundingClientRect().bottom-1&&r.bottom<=innerHeight&&grid.scrollHeight>grid.clientHeight;
   }));
   await page.keyboard.press('Escape');await page.click('#menuToggle');await page.click('#lobby');
   await page.getByText('历史-lobby').waitFor();assert.equal(await input.inputValue(),'大厅草稿');
