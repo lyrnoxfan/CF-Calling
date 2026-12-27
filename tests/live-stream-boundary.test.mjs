@@ -22,10 +22,22 @@ test('production web pump and receive process 4 GiB + 17 bytes under 96 MiB JS h
  assert.equal(r.offset,total);assert.equal(s.ack,total);assert.equal(r.phase,'completed');assert.ok(closed);assert.equal(maxSlice,CHUNK);assert.ok(peakOutstanding<=WINDOW);assert.ok(maxQueue<=WINDOW/CHUNK+1);
  const sha256=recvHash.digest('hex');assert.equal(sha256,sentHash.digest('hex'));
  console.log(JSON.stringify({kind:'host-only actual production methods, synthetic source and digest sink; no WebRTC, filesystem or device claim',total,sha256,maxSlice,peakOutstanding,maxQueue,slices,rssPeak,heapPeak}));
- }finally{clearTimeout(s.timer);clearTimeout(r.timer)}
+ }finally{clearTimeout(s.timer);clearTimeout(r.timer);clearTimeout(s.stalled);clearTimeout(r.stalled)}
 });
 test('web receiver rejects unsafe/negative/fractional lengths and preserves exact 4 GiB boundary',async()=>{
- for(const size of [2**32-1,2**32,2**32+17,Number.MAX_SAFE_INTEGER]){const t=tools(),s={direction:'receive',phase:'answering'};t.active=s;await t.fileMessage(s,JSON.stringify({op:'file',name:'x',size}));assert.equal(s.total,size);assert.equal(s.phase,'save')}
+ for(const size of [2**32-1,2**32,2**32+17,Number.MAX_SAFE_INTEGER]){
+  const t=tools(),s={direction:'receive',phase:'answering'};
+  t.active=s;
+  try{
+   await t.fileMessage(s,JSON.stringify({op:'file',name:'x',size}));
+   assert.equal(s.total,size);
+   assert.equal(s.phase,'save');
+   assert.ok(s.timer,'the receiver must arm its save deadline');
+  }finally{
+   // The synthetic receiver stops at the picker. No user will complete this transfer.
+   clearTimeout(s.timer)
+  }
+ }
  for(const size of [-1,0.1,2**53,'42']){const t=tools(),s={direction:'receive',phase:'answering'};t.active=s;await assert.rejects(t.fileMessage(s,JSON.stringify({op:'file',name:'x',size})))}
 });
 test('web receiver rejects overrun, premature end and future acknowledgement',async()=>{

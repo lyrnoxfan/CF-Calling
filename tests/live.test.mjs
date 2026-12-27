@@ -9,6 +9,8 @@ import {join} from 'node:path';
 import {chromium} from 'playwright';
 
 const port=process.env.TEST_LIVE_PORT||'8791';
+const turnPort=Number(process.env.TEST_LIVE_TURN_PORT||3479);
+if(!Number.isInteger(turnPort)||turnPort<1||turnPort>65535)throw Error('Invalid TEST_LIVE_TURN_PORT');
 const base='http://localhost:'+port, relay=process.env.TEST_LIVE_RELAY==='1', desktop=process.env.TEST_LIVE_DESKTOP==='1';
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const wrangler='node_modules/wrangler/bin/wrangler.js';
@@ -26,8 +28,8 @@ before(async()=>{
  temp=mkdtempSync(join(tmpdir(),'blue-room-live-'));const secret=randomBytes(32).toString('hex');
  const cfg=['--var',`APP_SECRET:${secret}`,'--var','DEV_LOCAL:true'];
  const persist=join(temp,'state');execFileSync(process.execPath,[wrangler,'d1','migrations','apply','chat','--local','--persist-to',persist],{stdio:'pipe'});
- if(relay){const turnSecret=randomBytes(32).toString('hex');turn=spawn('turnserver',['-n','--no-cli','--no-tls','--no-dtls','--no-tcp-relay','--listening-ip=127.0.0.1','--relay-ip=127.0.0.1','--listening-port=3479','--min-port=55000','--max-port=55100','--realm=local.test','--use-auth-secret',`--static-auth-secret=${turnSecret}`,'--allow-loopback-peers','--no-multicast-peers','--relay-threads=1','--pidfile='+join(temp,'turn.pid'),'--log-file='+join(temp,'turn.log')],{stdio:'ignore'});
- for(const v of ['LIVE_RELAY_ENABLED:true','LIVE_TURN_URL:turn:127.0.0.1:3479?transport=udp',`LIVE_TURN_SECRET:${turnSecret}`])cfg.push(...opt(v));}
+ if(relay){const turnSecret=randomBytes(32).toString('hex');turn=spawn('turnserver',['-n','--no-cli','--no-tls','--no-dtls','--no-tcp-relay','--listening-ip=127.0.0.1','--relay-ip=127.0.0.1','--listening-port='+turnPort,'--min-port=55000','--max-port=55100','--realm=local.test','--use-auth-secret',`--static-auth-secret=${turnSecret}`,'--allow-loopback-peers','--no-multicast-peers','--relay-threads=1','--pidfile='+join(temp,'turn.pid'),'--log-file='+join(temp,'turn.log')],{stdio:'ignore'});
+ for(const v of ['LIVE_RELAY_ENABLED:true',`LIVE_TURN_URL:turn:127.0.0.1:${turnPort}?transport=udp`,`LIVE_TURN_SECRET:${turnSecret}`])cfg.push(...opt(v));}
  app=spawn(process.execPath,[wrangler,'dev','--port',port,'--persist-to',persist,...cfg],{stdio:['ignore','pipe','pipe']});let logs='';app.stdout.on('data',d=>logs+=d);app.stderr.on('data',d=>logs+=d);
  let up=false;for(let i=0;i<60;i++){try{if((await fetch(base)).ok){up=true;break}}catch{}await wait(500)}assert.ok(up,logs);
  browser=await chromium.launch({headless:!desktop,args:['--no-sandbox','--no-proxy-server','--allow-loopback-in-peer-connection','--disable-gpu','--disable-features=WebRTCPipeWireCapturer','--auto-select-tab-capture-source-by-title=Live QA source']});

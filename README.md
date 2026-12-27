@@ -228,6 +228,10 @@ pnpm check
 
 # 实时协作测试（需要 Chromium）
 pnpm test:live
+
+# 本地中继和桌面采集（需要完整 Chromium、coturn、Xvfb 和 xauth）
+# 默认 TURN 测试端口 3479 被占用时，可指定其他空闲端口
+TEST_LIVE_TURN_PORT=13479 TEST_LIVE_RELAY=1 TEST_LIVE_DESKTOP=1 xvfb-run -a pnpm test:live
 ```
 
 完整集成测试需先按快速开始配置 `.dev.vars`，并保持 8787 端口空闲。部分 ARM / proot 环境启动 `workerd` 时可能出现内存映射错误，可先分别运行 `test:unit` 和 `test:web`；这两组测试不覆盖真实 D1、R2 或 WebSocket 升级。推送触发的 Worker 部署会先执行类型检查及这两组测试。
