@@ -680,3 +680,40 @@ test('eight video tiles scroll without shrinking their pictures under the contro
     }),JSON.stringify(viewport));
   }
 });
+
+test('a failed preview stays retryable in its bubble and uses a fresh ticket',async t=>{
+  let tickets=0;
+  const {page}=await fixture(t,async(path,route)=>{
+    if(path.endsWith('/history')){
+      const photo={...message('photo',null),kind:'image',filename:'出发.png',size:23567};
+      await route.fulfill({json:{messages:[photo],next:null}});
+    }else if(path.endsWith('/download/photo')){
+      if(++tickets===1)await route.fulfill({status:503,json:{error:'暂时不可用'}});
+      else await route.fulfill({json:{url:'/emoji-ref/000.png'}});
+    }else return false;
+    return true;
+  });
+  const bubble=page.locator('[data-id="photo"] .bubble');
+  await bubble.getByRole('button',{name:/重试/}).click();
+  await page.waitForFunction(()=>document.querySelector('.media-image')?.naturalWidth>0);
+  assert.equal(await bubble.locator('.preview-status').isVisible(),false);
+  assert.equal(tickets,2);
+  assert.ok(await bubble.evaluate(el=>el.getBoundingClientRect().right<=innerWidth));
+});
+
+test('an undecodable attachment refreshes once before offering a manual retry',async t=>{
+  let tickets=0;
+  const {page}=await fixture(t,async(path,route)=>{
+    if(path.endsWith('/history')){
+      const clip={...message('clip',null),kind:'video',filename:'视频.webm',size:6000};
+      await route.fulfill({json:{messages:[clip],next:null}});
+    }else if(path.endsWith('/download/clip')){
+      await route.fulfill({json:{url:'/api/bad.webm?ticket='+(++tickets)}});
+    }else if(path==='/api/bad.webm')await route.fulfill({status:403,body:''});
+    else return false;
+    return true;
+  });
+  await page.getByRole('button',{name:/重试/}).waitFor();
+  assert.equal(tickets,2);
+  assert.equal(await page.isVisible('.enlarge'),false);
+});

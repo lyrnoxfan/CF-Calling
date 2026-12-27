@@ -91,21 +91,47 @@ const previewObserver=window.IntersectionObserver&&new IntersectionObserver(entr
   }
 },{root:$('messages'),rootMargin:'400px 0px'});
 function preparePreview(article,el,m){
+  const status=newEl('div','preview-status'),caption=newEl('span',''),retry=newEl('button','','重试');
+  const name={image:'图片',video:'视频',audio:'语音'}[m.kind];
+  retry.type='button';
+  retry.setAttribute('aria-label','重试加载'+name);
+  status.append(caption,retry);
+  caption.setAttribute('role','status');
+  const show=phase=>{
+    status.dataset.phase=phase;
+    status.hidden=phase==='ready';
+    retry.hidden=phase!=='error';
+    if(phase!=='ready')caption.textContent=phase==='error'?name+'加载失败':'正在加载'+name+'…';
+    el.hidden=phase!=='ready';
+  };
+  show('loading');
+  let lastRetry=0,position=0;
   async function load(){
-    const saved=el.currentTime||0;
+    show('loading');
     try{
       const url=await mediaURL(m);
       if(!article.isConnected)return;
-      if(saved)el.addEventListener('loadedmetadata',()=>{el.currentTime=saved},{once:true});
       el.src=url;
-    }catch(error){if(article.isConnected)notice(error.message)}
+      // Browsers may wait for a gesture before loading audio or video metadata.
+      if(m.kind!=='image')show('ready');
+    }catch{
+      if(article.isConnected)show('error')
+    }
   }
-  let lastRetry=0;
+  retry.onclick=load;
+  el.addEventListener(m.kind==='image'?'load':'loadedmetadata',()=>{
+    show('ready');
+    if(position&&Number.isFinite(position))el.currentTime=position;
+    position=0;
+  });
   el.onerror=()=>{
-    if(!article.isConnected||Date.now()-lastRetry<30000)return;
+    if(!article.isConnected)return;
+    position=el.currentTime||position;
+    if(Date.now()-lastRetry<30000){show('error');return}
     lastRetry=Date.now();load();
   };
   if(previewObserver){previews.set(article,load);previewObserver.observe(article)}else load();
+  return status;
 }
 async function openMedia(article,m){
   try{
@@ -148,10 +174,42 @@ function attachmentSymbol(kind){
   icon.append($(kind+'Glyph').content.cloneNode(true));
   return icon
 }
-function renderMessage(m){const label=messageLabel(m);const e=newEl('article','message'+(m.mine?' mine':''));e.dataset.id=m.id;const avatar=newEl('span','message-avatar',avatarInitial(m.nickname));avatar.style.backgroundColor=avatarColor(m.authorId||m.nickname||'?');avatar.setAttribute('aria-hidden','true');avatar.title=label;const content=newEl('div','message-content'),meta=newEl('div','meta');meta.append(newEl('span','nickname',label),newEl('time','',time(m.created)));content.append(meta);const bubble=newEl('div','bubble'+(m.deleted?' deleted':''));if(m.deleted)bubble.textContent='消息已删除';else if(m.kind==='text')renderText(bubble,m.text||'');else if(m.kind==='file'){const card=newEl('div','file-card'),icon=attachmentSymbol('file'),info=newEl('div','file-info'),a=newEl('a','',m.filename||'文件');a.href='#';a.onclick=async ev=>{ev.preventDefault();try{const link=document.createElement('a');link.href=await mediaURL(m);if(!e.isConnected)return;link.download=m.filename||'download';link.click()}catch(e){notice(e.message)}};info.append(a,newEl('small','',size(m.size)));card.append(icon,info);bubble.append(card)}else{let el;if(m.kind==='audio'){const card=newEl('div','audio-card');card.append(attachmentSymbol('audio'));el=document.createElement('audio');el.controls=true;el.preload='metadata';card.append(el);bubble.append(card)}else{el=document.createElement(m.kind==='image'?'img':'video');if(m.kind==='image'){el.className='media-image';el.alt=m.filename||'聊天图片';el.loading='lazy';el.setAttribute('role','button');el.tabIndex=0;el.setAttribute('aria-label',`查看原图：${m.filename||'聊天图片'}`);const openImage=()=>openMedia(e,m);el.onclick=openImage;el.onkeydown=ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();openImage()}}}else{
-  el.className='media-video';el.controls=true;el.preload='metadata';el.playsInline=true}}
-  preparePreview(e,el,m);
-  if(m.kind==='audio')bubble.querySelector('.audio-card').append(newEl('small','',`${m.duration?Math.round(m.duration)+' 秒 · ':''}${size(m.size)}`));else{if(m.kind==='video'){const large=newEl('button','enlarge','放大视频');large.type='button';large.onclick=()=>openMedia(e,m);bubble.append(large)}bubble.append(el,newEl('small','',`${m.filename||''}${m.size?' · '+size(m.size):''}${m.duration?' · '+Math.round(m.duration)+' 秒':''}`))}}content.append(bubble,newEl('time','message-time',time(m.created)));e.append(avatar,content);if(!m.deleted){bubble.tabIndex=0;bubble.setAttribute('aria-haspopup','menu');bubble.setAttribute('aria-label',`${label}：${m.text||m.filename||'媒体消息'}。长按或按菜单键打开操作`);let press;const stop=()=>clearTimeout(press);bubble.addEventListener('pointerdown',ev=>{if(ev.button!==0)return;press=setTimeout(()=>{if(e.isConnected)openMessageMenu(m,bubble)},500)});for(const event of ['pointerup','pointercancel','pointermove','pointerleave'])bubble.addEventListener(event,stop);bubble.oncontextmenu=ev=>{ev.preventDefault();stop();openMessageMenu(m,bubble)};bubble.onkeydown=ev=>{if(ev.key==='ContextMenu'||ev.key==='F10'&&ev.shiftKey){ev.preventDefault();openMessageMenu(m,bubble)}}}return e}
+function appendPreview(article,bubble,m){
+  const image=m.kind==='image',audio=m.kind==='audio';
+  const el=document.createElement(image?'img':audio?'audio':'video');
+  if(image){
+    el.className='media-image';
+    el.alt=m.filename||'聊天图片';
+    el.setAttribute('role','button');
+    el.tabIndex=0;
+    el.setAttribute('aria-label','查看原图：'+el.alt);
+    el.onclick=()=>openMedia(article,m);
+    el.onkeydown=ev=>{
+      if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();el.click()}
+    }
+  }else{
+    el.controls=true;
+    el.preload='metadata';
+  }
+  const feedback=preparePreview(article,el,m);
+  if(audio){
+    const card=newEl('div','audio-card');
+    const duration=m.duration?Math.round(m.duration)+' 秒 · ':'';
+    card.append(attachmentSymbol('audio'),newEl('small','',duration+size(m.size)),el,feedback);
+    bubble.append(card);
+    return
+  }
+  if(!image){
+    el.className='media-video';el.playsInline=true;
+    const large=newEl('button','enlarge','放大视频');
+    large.type='button';large.onclick=()=>openMedia(article,m);
+    bubble.append(large)
+  }
+  const details=[m.filename,m.size&&size(m.size),m.duration&&Math.round(m.duration)+' 秒'];
+  bubble.append(el,feedback,newEl('small','',details.filter(Boolean).join(' · ')))
+}
+function renderMessage(m){const label=messageLabel(m);const e=newEl('article','message'+(m.mine?' mine':''));e.dataset.id=m.id;const avatar=newEl('span','message-avatar',avatarInitial(m.nickname));avatar.style.backgroundColor=avatarColor(m.authorId||m.nickname||'?');avatar.setAttribute('aria-hidden','true');avatar.title=label;const content=newEl('div','message-content'),meta=newEl('div','meta');meta.append(newEl('span','nickname',label),newEl('time','',time(m.created)));content.append(meta);const bubble=newEl('div','bubble'+(m.deleted?' deleted':''));if(m.deleted)bubble.textContent='消息已删除';else if(m.kind==='text')renderText(bubble,m.text||'');else if(m.kind==='file'){const card=newEl('div','file-card'),icon=attachmentSymbol('file'),info=newEl('div','file-info'),a=newEl('a','',m.filename||'文件');a.href='#';a.onclick=async ev=>{ev.preventDefault();try{const link=document.createElement('a');link.href=await mediaURL(m);if(!e.isConnected)return;link.download=m.filename||'download';link.click()}catch(e){notice(e.message)}};info.append(a,newEl('small','',size(m.size)));card.append(icon,info);bubble.append(card)}else appendPreview(e,bubble,m);
+  content.append(bubble,newEl('time','message-time',time(m.created)));e.append(avatar,content);if(!m.deleted){bubble.tabIndex=0;bubble.setAttribute('aria-haspopup','menu');bubble.setAttribute('aria-label',`${label}：${m.text||m.filename||'媒体消息'}。长按或按菜单键打开操作`);let press;const stop=()=>clearTimeout(press);bubble.addEventListener('pointerdown',ev=>{if(ev.button!==0)return;press=setTimeout(()=>{if(e.isConnected)openMessageMenu(m,bubble)},500)});for(const event of ['pointerup','pointercancel','pointermove','pointerleave'])bubble.addEventListener(event,stop);bubble.oncontextmenu=ev=>{ev.preventDefault();stop();openMessageMenu(m,bubble)};bubble.onkeydown=ev=>{if(ev.key==='ContextMenu'||ev.key==='F10'&&ev.shiftKey){ev.preventDefault();openMessageMenu(m,bubble)}}}return e}
 const renderedMessages=new Map(),renderedDividers=new Map(),announcedMessages=new Set();let renderedOrder=[];
 function orderedMessages(){return [...messages.values()].sort((a,b)=>a.created-b.created||(a.id<b.id?-1:a.id>b.id?1:0))}
 function sameGroup(a,b){return !!a&&!!b&&!!a.authorId&&a.authorId===b.authorId&&a.mine===b.mine&&a.nickname===b.nickname&&localDay(a.created)===localDay(b.created)&&Math.abs(a.created-b.created)<300000}
