@@ -19,7 +19,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.runtime.key
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import kotlinx.coroutines.delay
@@ -259,10 +260,13 @@ fun CallOverlay(
 
 @Composable
 private fun CallDuration(started: Long) {
-    val seconds by produceState(initialValue = 0L, key1 = started) {
+    var seconds by remember(started) {
+        mutableLongStateOf((SystemClock.elapsedRealtime() - started).coerceAtLeast(0L) / 1_000L)
+    }
+    LaunchedEffect(started) {
         while (true) {
             val elapsed = (SystemClock.elapsedRealtime() - started).coerceAtLeast(0L)
-            value = elapsed / 1_000L
+            seconds = elapsed / 1_000L
             delay(1_000L - elapsed % 1_000L)
         }
     }
