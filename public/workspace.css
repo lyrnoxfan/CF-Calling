@@ -45,6 +45,14 @@ button:focus-visible,.icon-button:focus-visible{outline-width:2px;outline-offset
 .side-placeholder{display:flex;align-items:center;justify-content:center;flex-direction:column;padding:26px 10px;gap:7px;line-height:1.6}
 .side-placeholder strong{font-size:14px;color:var(--ink);font-weight:600}
 .side-placeholder>svg{box-sizing:content-box;width:25px;height:25px;background:var(--soft);color:var(--green);padding:16px;border-radius:21px;margin-bottom:6px}
+#callRows [data-phase=error]>svg{background:var(--other);color:var(--muted)}
+#callRows .side-placeholder button{
+ margin-top:8px;min-height:44px;padding:8px 20px;border-radius:var(--radius-control);
+ background:var(--soft);color:var(--green);font-size:14px;font-weight:600
+}
+@media(prefers-reduced-motion:no-preference){
+ #callRows [data-phase=loading]>svg{border-radius:50%;animation:preview-spin 1.6s linear infinite}
+}
 @media(min-height:560px){
   #sidebar>:is(#inboxPane,#callsPane,#contactsPane){flex:1;min-height:0;overflow-y:auto;scrollbar-width:thin;overscroll-behavior:contain}
   #sidebar>.sidebar-spacer{display:none}

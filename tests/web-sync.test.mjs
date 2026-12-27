@@ -1180,3 +1180,29 @@ test('missing staged bytes require a second PUT and an expired upload prompts re
   await page.click('#cancelUpload');
   assert.equal(await page.isVisible('#uploadStatus'),false);
 });
+
+test('a timed-out call log offers inline retry and preserves the selected filter',async t=>{
+  const gate=Promise.withResolvers(),started=Promise.withResolvers();
+  let attempts=0;
+  const {page}=await fixture(t,async(path,route)=>{
+    if(path!=='/api/calls')return false;
+    if(++attempts===1){started.resolve();await gate.promise}
+    await route.fulfill({json:{calls:['audio','video'].map(kind=>({
+      roomId:'lobby',name:'通话'+kind,kind,joined:100,leftAt:3000
+    }))}});
+    return true;
+  });
+  await page.clock.install();
+  try{
+    await page.click('#menuToggle');await page.click('#callsTab');await started.promise;
+    await page.locator('#callRows [data-phase=loading]').waitFor();
+    await page.click('.call-filters [data-kind=video]');
+    await page.clock.fastForward(15001);
+    await page.getByText('读取超时').waitFor();
+    assert.ok(await page.isEnabled('#refreshCalls'));
+    await page.click('#callRows button');
+    await page.getByText('通话video').waitFor();
+    assert.deepEqual(await page.locator('#callRows strong').allTextContents(),['通话video']);
+    assert.equal(attempts,2);
+  }finally{gate.resolve()}
+});

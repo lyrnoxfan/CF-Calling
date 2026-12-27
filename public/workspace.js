@@ -56,6 +56,25 @@ export function workspace({api,openRoom,closeDrawer,onExpired}){
   }
   const chips=[...document.querySelectorAll('.call-filters button')];
   let records,kind='all';
+  function callPlaceholder(phase,title,detail){
+    const panel=document.createElement('div'),caption=document.createElement('strong');
+    panel.className='side-placeholder';
+    panel.dataset.phase=phase;
+    const source=phase==='empty'?(kind==='video'?'videoCall':'audioCall'):'refreshCalls';
+    caption.textContent=title;
+    panel.append($(source).querySelector('svg').cloneNode(true),caption);
+    if(detail){
+      const hint=document.createElement('span');
+      hint.textContent=detail;panel.append(hint)
+    }
+    if(phase==='error'){
+      const retry=document.createElement('button');
+      retry.type='button';retry.textContent='重新加载';
+      retry.onclick=loadCalls;
+      panel.append(retry)
+    }
+    $('callRows').replaceChildren(panel)
+  }
   function filterCalls(){
     for(const chip of chips)chip.setAttribute('aria-pressed',String(chip.dataset.kind===kind));
     if(!records)return;
@@ -75,31 +94,30 @@ export function workspace({api,openRoom,closeDrawer,onExpired}){
       days.get(key).append(rowFor(item))
     }
     target.replaceChildren(...days.values());
-    if(!days.size){
-      const empty=document.createElement('div'),caption=document.createElement('strong');
-      empty.className='side-placeholder';
-      const icon=$(kind==='video'?'videoCall':'audioCall').querySelector('svg').cloneNode(true);
-      caption.textContent=records.length?'没有匹配的通话':'近 7 天没有通话';
-      empty.append(icon,caption);
-      target.append(empty)
-    }
+    if(!days.size)callPlaceholder('empty',records.length?'没有匹配的通话':'近 7 天没有通话')
   }
   for(const chip of chips)chip.onclick=()=>{kind=chip.dataset.kind;filterCalls()};
   async function loadCalls(){
     records=null;
     request?.abort();
     const task=request=new AbortController();
-    const target=$('callRows');
-    target.textContent='正在读取…';
+    const timeout=setTimeout(()=>task.abort(),15000);
+    $('refreshCalls').disabled=true;
+    callPlaceholder('loading','正在读取通话记录…');
     try{
       const result=await api('/api/calls',{signal:task.signal});
       if(request!==task)return;
-      if(!Array.isArray(result.calls)){target.textContent='服务器尚未开启通话记录';return}
+      if(!Array.isArray(result.calls)){callPlaceholder('unavailable','服务器尚未开启通话记录');return}
       records=result.calls.filter(r=>typeof r?.roomId==='string'&&/^[a-zA-Z0-9-]{1,80}$/.test(r.roomId));
       filterCalls()
     }catch(e){
-      if(request===task&&e.status===401){onExpired(e);return}
-      if(request===task)target.textContent=e.status===404?'服务器尚未开启通话记录':'通话记录暂时不可用，点击刷新重试'
+      if(request!==task)return;
+      if(e.status===401){onExpired(e);return}
+      if(e.status===404)callPlaceholder('unavailable','服务器尚未开启通话记录');
+      else callPlaceholder('error',task.signal.aborted?'读取超时':'通话记录暂时不可用','请检查网络连接后重试');
+    }finally{
+      clearTimeout(timeout);
+      if(request===task){request=null;$('refreshCalls').disabled=false}
     }
   }
   const addressBook=contacts({api,onExpired,openRoom:id=>{closeDrawer();inbox();openRoom(id)}});
@@ -115,7 +133,7 @@ export function workspace({api,openRoom,closeDrawer,onExpired}){
     }
     if(name!=='contacts')addressBook.reset();
     if(name!=='calls'){
-      request?.abort();request=null;records=null;kind='all';filterCalls();
+      request?.abort();request=null;$('refreshCalls').disabled=false;records=null;kind='all';filterCalls();
       $('callRows').replaceChildren()
     }
   }
