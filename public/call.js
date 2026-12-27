@@ -243,7 +243,8 @@ export class CallUI {
    const lost=()=>{
      if(this[role]!==pc||!this.joined)return;
      if(role==='pub')this.recover();
-     else if(!this.syncing)this.retrySubscriber()
+     else if(this.syncing)pc.resetOnReconnect=true;
+     else this.retrySubscriber()
    };
    pc.onconnectionstatechange=()=>{
      if(this[role]!==pc)return;
@@ -460,7 +461,11 @@ export class CallUI {
      })
    }else stream.addTrack(event.track);
    event.track.addEventListener('ended',()=>{
-     if(this.sub===sub&&!this.syncing)this.retrySubscriber()
+     if(this.sub!==sub)return;
+     // Don't close a subscriber while its offer is in flight. An ended track
+     // cannot resume, even if ICE reconnects before we receive the answer.
+     if(this.syncing)sub.trackEnded=true;
+     else this.retrySubscriber()
    },{once:true})
  }
  async subscribe(fresh){
@@ -531,7 +536,9 @@ export class CallUI {
        const fresh=members.filter(m=>!this.subscribed.has(m.id));
        if(fresh.length)await this.subscribe(fresh);
        if(epoch!==this.epoch)return;
-       if(this.sub?.connectionState==='failed')throw new Error('接收连接失败');
+       if(this.sub?.trackEnded||this.sub?.resetOnReconnect||this.sub?.connectionState==='failed'){
+         throw new Error('接收连接失败')
+       }
        if(!this.sub||this.sub.connectionState==='connected'){
          this.receiverIssue='';this.subFailures=0
        }

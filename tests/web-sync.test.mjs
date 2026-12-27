@@ -910,3 +910,53 @@ test('voice calls pair native playback with stable identities and keep a scrolla
     return !stream.active&&!el.srcObject;
   }));
 });
+
+test('a remote track ending during another subscription schedules a receiver rebuild',async t=>{
+  const page=await groupVideo(t);
+  const state=await page.evaluate(async()=>{
+    const ui=window.groupCall;
+    const original=ui.sub;
+    original.connectionState='connected';
+    ui.subscribed.set('one',ui.call.members[0].revision);
+    const started=Promise.withResolvers(),resume=Promise.withResolvers();
+    ui.subscribe=async members=>{
+      started.resolve(members.map(m=>m.id));
+      await resume.promise;
+    };
+    const adding=ui.sync();
+    const added=await started.promise;
+    const track=ui.streams.get('one').getVideoTracks()[0];
+    track.stop();
+    track.dispatchEvent(new Event('ended'));
+    const negotiating=ui.syncing&&ui.sub===original;
+    resume.resolve();await adding;
+    const scheduled=!!ui.subRetry&&ui.resetSub&&!ui.sub;
+    ui.cleanup();
+    return {added,negotiating,scheduled};
+  });
+  assert.deepEqual(state,{added:['two'],negotiating:true,scheduled:true});
+});
+
+test('a receiver still disconnected after the grace period retries when negotiation settles',async t=>{
+  const page=await groupVideo(t);
+  await page.clock.install();
+  await page.evaluate(async()=>{
+    const ui=window.groupCall;
+    ui.closeSubscriber();
+    const pc=ui.sub=ui.makePC('sub');
+    Object.defineProperty(pc,'connectionState',{value:'disconnected'});
+    const gate=Promise.withResolvers();
+    ui.subscribe=()=>gate.promise;
+    window.settle=gate.resolve;
+    window.adding=ui.sync();
+    pc.dispatchEvent(new Event('connectionstatechange'));
+  });
+  await page.clock.fastForward(6100);
+  assert.equal(await page.evaluate(async()=>{
+    const ui=window.groupCall;
+    window.settle();await window.adding;
+    const scheduled=!!ui.subRetry&&ui.resetSub&&!ui.sub;
+    ui.cleanup();
+    return scheduled;
+  }),true);
+});
