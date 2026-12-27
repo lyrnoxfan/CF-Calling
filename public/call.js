@@ -212,6 +212,7 @@ export class CallUI {
      this.timer=setInterval(()=>this.draw(),1000);
      this.latencyTimer=setInterval(()=>this.sampleLatency(),5000);
      this.sampleLatency();
+     if(this.pub?.resetOnReconnect)this.recover();
      // State polling is independent of a successful publish.
      await this.refresh().catch(()=>{})
    }catch(e){
@@ -254,7 +255,11 @@ export class CallUI {
    const issue=role==='pub'?'publisherIssue':'receiverIssue';
    const lost=()=>{
      if(this[role]!==pc||!this.joined)return;
-     if(role==='pub')this.recover();
+     if(role==='pub'){
+       // A slow ready acknowledgement can outlast the disconnect grace period.
+       if(this.busy||this.recovering)pc.resetOnReconnect=true;
+       else this.recover()
+     }
      else if(this.syncing)pc.resetOnReconnect=true;
      else this.retrySubscriber()
    };
@@ -262,6 +267,7 @@ export class CallUI {
      if(this[role]!==pc)return;
      clearTimeout(pc.disconnectTimer);
      if(pc.connectionState==='connected'){
+       if(pc.restoreFailed)return;
        pc.resetOnReconnect=false;
        this[issue]='';
        this.draw()
@@ -311,15 +317,16 @@ export class CallUI {
  }
  async toggleDisplay(){
    if(this.switching||this.flipping||!this.joined||(!this.display&&!this.pub))return;
-   const epoch=this.epoch,pc=this.pub;
+   const epoch=this.epoch,pc=this.pub,restoring=!!this.display;
    this.switching=true;this.draw();
    let fresh;
    try{
      const camera=this.local.getVideoTracks()[0];
-     if(this.display){
+     if(restoring){
        this.display.stop();this.display=null;
        camera.enabled=this.cameraWasOn;
        const sender=pc?.getSenders().find(s=>s.track?.kind==='video');
+       if(pc&&!sender)throw Error('视频通道不可用');
        if(sender)await sender.replaceTrack(camera);
      }else{
        fresh=await navigator.mediaDevices.getDisplayMedia({
@@ -337,8 +344,12 @@ export class CallUI {
        track.onended=()=>{if(this.display===track)this.toggleDisplay()}
      }
    }catch(e){
-     if(epoch===this.epoch&&pc===this.pub&&e.name!=='NotAllowedError'){
-       if(!fresh&&!this.display&&pc?.getSenders().some(s=>s.track?.readyState==='ended'))this.recover();
+     if(epoch===this.epoch&&pc===this.pub&&(restoring||e.name!=='NotAllowedError')){
+       if(restoring&&pc){
+         // ICE can reconnect, but a stopped display track can never resume.
+         pc.restoreFailed=pc.resetOnReconnect=true;
+         this.recover()
+       }
        this.notice('切换屏幕共享失败，请重试')
      }
    }finally{
@@ -580,6 +591,7 @@ export class CallUI {
      if(epoch!==this.epoch)return;
      await this.publish();
      if(epoch!==this.epoch)return;
+     if(this.pub?.resetOnReconnect)throw Error('发送连接需要重新建立');
      this.retries=0;this.publisherIssue='';this.recovering=false;
      this.draw();this.refresh().catch(()=>{})
    }catch(e){

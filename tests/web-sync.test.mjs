@@ -1206,3 +1206,73 @@ test('a timed-out call log offers inline retry and preserves the selected filter
     assert.equal(attempts,2);
   }finally{gate.resolve()}
 });
+
+test('stopping screen share during publisher recovery retries a failed camera restore',async t=>{
+  const page=await groupVideo(t);
+  const result=await page.evaluate(async()=>{
+    const ui=window.groupCall;
+    const camera=ui.local.getVideoTracks()[0];
+    const audio=new AudioContext();
+    const mic=audio.createMediaStreamDestination().stream.getAudioTracks()[0];
+    ui.local.addTrack(mic);
+    camera.enabled=mic.enabled=false;
+    ui.cameraWasOn=false;
+    const display=ui.display=document.createElement('canvas').captureStream().getVideoTracks()[0];
+    const started=Promise.withResolvers(),ready=Promise.withResolvers();
+    ui.notice=()=>{};
+    ui.op=ui.refresh=async()=>{};
+    let publishes=0;
+    ui.publish=async()=>{
+      publishes++;
+      const sender={track:ui.display||camera,replaceTrack:async()=>{throw Error('restore failed')}};
+      ui.pub={connectionState:'connected',getSenders:()=>[sender],close(){}};
+      started.resolve();
+      await ready.promise;
+    };
+    ui.lastBeat=Date.now();
+    const recovering=ui.recover();
+    await started.promise;
+    await ui.toggleDisplay();
+    ready.resolve();
+    await recovering;
+    const retry=!!ui.pubRetry&&!ui.pub;
+    window.dispatchEvent(new Event('online'));
+    await new Promise(resolve=>setTimeout(resolve,0));
+    const state={retry,publishes,ended:display.readyState==='ended',muted:!camera.enabled&&!mic.enabled,
+      restored:ui.pub?.getSenders()[0].track===camera};
+    ui.cleanup();
+    await audio.close();
+    return state;
+  });
+  assert.deepEqual(result,{retry:true,publishes:2,ended:true,muted:true,restored:true});
+});
+
+test('an overdue publisher disconnect during ready is retried without discarding the shared track',async t=>{
+  const page=await groupVideo(t);
+  await page.clock.install();
+  await page.evaluate(async()=>{
+    const ui=window.groupCall;
+    ui.display=document.createElement('canvas').captureStream().getVideoTracks()[0];
+    ui.local.getVideoTracks()[0].enabled=false;
+    const started=Promise.withResolvers(),ready=Promise.withResolvers();
+    ui.op=ui.refresh=async()=>{};
+    ui.publish=async()=>{
+      const pc=ui.pub=ui.makePC('pub');
+      Object.defineProperty(pc,'connectionState',{value:'disconnected'});
+      pc.dispatchEvent(new Event('connectionstatechange'));
+      started.resolve();
+      await ready.promise;
+    };
+    window.finishReady=ready.resolve;
+    window.resetting=ui.recover();
+    await started.promise;
+  });
+  await page.clock.fastForward(6100);
+  assert.equal(await page.evaluate(async()=>{
+    const ui=window.groupCall;
+    window.finishReady();await window.resetting;
+    const retry=!!ui.pubRetry&&!ui.pub&&ui.display.readyState==='live';
+    ui.cleanup();
+    return retry;
+  }),true);
+});
