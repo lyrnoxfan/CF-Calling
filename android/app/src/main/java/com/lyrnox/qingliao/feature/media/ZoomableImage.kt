@@ -19,10 +19,27 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.max
+
+/** Keep the point under the fingers still. Only the fitted picture can pan, not its margins. */
+internal fun imageOffset(
+    viewport: IntSize,
+    image: IntSize,
+    scale: Float,
+    nextScale: Float,
+    offset: Offset,
+    focus: Offset,
+    pan: Offset = Offset.Zero,
+): Offset {
+    if (nextScale <= 1f || viewport.width <= 0 || viewport.height <= 0) return Offset.Zero
+    val fit = minOf(viewport.width.toFloat() / image.width, viewport.height.toFloat() / image.height)
+    val maxX = max(0f, (image.width * fit * nextScale - viewport.width) / 2f)
+    val maxY = max(0f, (image.height * fit * nextScale - viewport.height) / 2f)
+    val pivot = focus - Offset(viewport.width / 2f, viewport.height / 2f)
+    val candidate = pivot + (offset - pivot) * (nextScale / scale) + pan
+    return Offset(candidate.x.coerceIn(-maxX, maxX), candidate.y.coerceIn(-maxY, maxY))
+}
 
 /**
  * 可缩放图片：双指捏合缩放（1x–5x）、拖动、双击放大/还原。
@@ -41,47 +58,36 @@ fun ZoomableImage(
     var offset by remember(bitmap) { mutableStateOf(Offset.Zero) }
     var containerSize by remember(bitmap) { mutableStateOf(IntSize.Zero) }
 
-    fun clampOffset(candidate: Offset, nextScale: Float): Offset {
-        if (nextScale <= 1f) return Offset.Zero
-        val maxX = max(0f, containerSize.width * (nextScale - 1f) / 2f)
-        val maxY = max(0f, containerSize.height * (nextScale - 1f) / 2f)
-        return Offset(
-            x = candidate.x.coerceIn(-maxX, maxX),
-            y = candidate.y.coerceIn(-maxY, maxY),
-        )
-    }
+    val imageSize = IntSize(bitmap.width, bitmap.height)
 
     Box(
         modifier = modifier
             .clipToBounds()
-            .onSizeChanged { containerSize = it }
+            .onSizeChanged {
+                containerSize = it
+                offset = imageOffset(it, imageSize, scale, scale, offset, Offset.Zero)
+            }
             .pointerInput(bitmap, minScale, maxScale) {
-                detectTransformGestures { _, pan, zoom, _ ->
+                detectTransformGestures { focus, pan, zoom, _ ->
                     val nextScale = (scale * zoom).coerceIn(minScale, maxScale)
-                    val nextOffset = if (nextScale <= 1f) {
-                        Offset.Zero
-                    } else {
-                        clampOffset(offset + pan, nextScale)
-                    }
+                    offset = imageOffset(containerSize, imageSize, scale, nextScale, offset, focus, pan)
                     scale = nextScale
-                    offset = nextOffset
                 }
             }
             .pointerInput(bitmap, doubleTapScale, maxScale) {
                 detectTapGestures(
-                    onDoubleTap = {
+                    onDoubleTap = { focus ->
                         if (scale > 1.05f) {
                             scale = 1f
                             offset = Offset.Zero
                         } else {
                             val target = doubleTapScale.coerceIn(minScale, maxScale)
+                            offset = imageOffset(containerSize, imageSize, scale, target, offset, focus)
                             scale = target
-                            offset = Offset.Zero
                         }
                     },
                 )
-            }
-            .semantics { this.contentDescription = contentDescription },
+            },
         contentAlignment = Alignment.Center,
     ) {
         androidx.compose.foundation.Image(
@@ -107,15 +113,5 @@ fun ImageViewerPane(
     contentDescription: String = "图片大图",
     modifier: Modifier = Modifier,
 ) {
-    Box(
-        modifier = modifier
-            .fillMaxSize(),
-        contentAlignment = Alignment.Center,
-    ) {
-        ZoomableImage(
-            bitmap = bitmap,
-            contentDescription = contentDescription,
-            modifier = Modifier.fillMaxSize(),
-        )
-    }
+    ZoomableImage(bitmap, contentDescription, modifier.fillMaxSize())
 }

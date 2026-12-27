@@ -24,6 +24,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
@@ -114,7 +115,9 @@ fun MediaViewerScreen(
                 is MediaLoadState.Ready -> when (model.kind) {
                     MediaKinds.IMAGE -> when (image) {
                         null -> LoadingState("正在打开图片")
-                        is ImageLoadResult.Success -> ImageViewerPane(image.bitmap.asImageBitmap())
+                        is ImageLoadResult.Success -> ImageViewerPane(
+                            remember(image.bitmap) { image.bitmap.asImageBitmap() },
+                        )
                         is ImageLoadResult.Failure -> ViewerCard(ChatIcons.Image, "无法预览图片") {
                             Text("可从右上角保存原图", style = MaterialTheme.typography.bodySmall,
                                 color = colors.onSurfaceVariant)
