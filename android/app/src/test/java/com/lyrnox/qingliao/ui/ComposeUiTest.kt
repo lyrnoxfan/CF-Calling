@@ -49,6 +49,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * Compose UI 测试（Robolectric JVM，无需模拟器）：
@@ -288,6 +289,7 @@ class ComposeUiTest {
     // ------------------------------------------------------------ 三 Tab
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun chatList_quickJoinAndUnreadFilterRemainAvailableWithExistingConversations() {
         var action: HomeDialog? = null
         var event: HomeEvent? = null
@@ -378,6 +380,7 @@ class ComposeUiTest {
     // ------------------------------------------------------------ 聊天空态 + 深色模式
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun quotedComposer_cancellingQuoteRetainsBody() {
         val draft = mutableStateOf("> 小明：晚上见\n\n我带相机")
         composeRule.setContent {
