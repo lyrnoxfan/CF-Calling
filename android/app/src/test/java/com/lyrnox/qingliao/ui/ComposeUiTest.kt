@@ -93,6 +93,35 @@ class ComposeUiTest {
     }
 
     @Test
+    @Config(qualifiers = "w640dp-h320dp-land")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun compactVoiceCallKeepsNetworkStatusBetweenMetricsAndControls() {
+        var closed = false
+        val name = "周末读书会".repeat(8)
+        composeRule.setContent {
+            QingliaoTheme(darkTheme = false) {
+                CallOverlay(
+                    CallUiState(
+                        phase = CallPhase.CONNECTED, connectedAtMs = android.os.SystemClock.elapsedRealtime(),
+                        renewing = true, participants = 8, micEnabled = false,
+                    ),
+                    name, null, null, {}, {}, { closed = true },
+                )
+            }
+        }
+        val count = composeRule.onNodeWithText("8 人").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val title = composeRule.onNodeWithText(name).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val status = composeRule.onNodeWithText("网络波动，正在恢复通话连接")
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val mic = composeRule.onNodeWithContentDescription("取消静音").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(count.bottom <= title.top)
+        assertTrue(title.bottom <= status.top)
+        assertTrue(status.bottom <= mic.top)
+        composeRule.onNodeWithContentDescription("挂断").assertIsDisplayed().performClick()
+        assertTrue(closed)
+    }
+
+    @Test
     fun preparingScreenShareDisablesOnlyThePendingAction() {
         composeRule.setContent {
             QingliaoTheme(darkTheme = true) {

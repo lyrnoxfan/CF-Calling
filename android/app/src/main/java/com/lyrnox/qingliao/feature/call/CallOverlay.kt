@@ -49,7 +49,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -82,12 +83,12 @@ fun CallOverlay(
     onEnd: () -> Unit,
     onShare: () -> Unit = {},
 ) {
-    val colors = MaterialTheme.colorScheme
     val compact = LocalConfiguration.current.screenHeightDp < 480
     val finished = state.phase == CallPhase.FAILED || state.phase == CallPhase.ENDED
     val videos = state.videos.filter { it.eglContext != null }
     val hasVideo = videos.isNotEmpty()
     val group = videos.size > 1
+    val showMetrics = !finished && (hasVideo || state.sharing || state.connectedAtMs != null)
     var selected by remember(state.callId) { mutableStateOf<String?>(null) }
     val localVisible = !finished && !state.sharing && state.cameraEnabled && localTrack != null && localEgl != null
     val retained = retainedVideoFocus(selected, state.remoteMemberIds, localVisible)
@@ -133,40 +134,51 @@ fun CallOverlay(
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 32.dp).padding(bottom = if (compact) 65.dp else 42.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+            Box(
+                Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                    .padding(
+                        top = if (!showMetrics) 12.dp else if (compact) 48.dp else 64.dp,
+                        bottom = if (compact) 96.dp else 136.dp,
+                        start = 20.dp,
+                        end = if (compact && localVisible) 108.dp else 20.dp,
+                    ),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    Modifier.size(if (compact) 60.dp else 104.dp).clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(colors.primary, colors.tertiary))),
-                    contentAlignment = Alignment.Center,
-                ) {
+                val description: @Composable () -> Unit = {
                     Text(
-                        peerName.trim().let { name ->
-                            if (name.isBlank()) "?" else String(Character.toChars(name.codePointAt(0))).uppercase()
-                        },
-                        color = Color.White,
-                        fontSize = if (compact) 25.sp else 40.sp,
-                        fontWeight = FontWeight.Bold,
+                        peerName, color = Color.White, fontSize = if (compact) 20.sp else 24.sp,
+                        fontWeight = FontWeight.SemiBold, maxLines = if (compact) 1 else 2,
+                        overflow = TextOverflow.Ellipsis, textAlign = if (compact) TextAlign.Start else TextAlign.Center,
+                    )
+                    Text(
+                        if (state.kind == "video") "视频通话" else "语音通话",
+                        color = Color(0xFF92DCCD), fontSize = 13.sp,
+                    )
+                    Text(
+                        message,
+                        color = if (state.error != null) Color(0xFFFFB4AB) else Color(0xFFCDDDE0),
+                        fontSize = 14.sp, textAlign = if (compact) TextAlign.Start else TextAlign.Center,
                     )
                 }
-                Spacer(Modifier.height(if (compact) 6.dp else 18.dp))
-                Text(peerName, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold,
-                    maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    if (state.kind == "video") "视频通话" else "语音通话",
-                    color = Color.White.copy(alpha = 0.7f),
-                    fontSize = 13.sp,
-                )
-                Spacer(Modifier.height(if (compact) 4.dp else 12.dp))
-                Text(
-                    message,
-                    color = if (state.error != null) Color(0xFFFFB4AB) else Color.White.copy(alpha = 0.82f),
-                    fontSize = 14.sp,
-                    textAlign = TextAlign.Center,
-                )
+                if (compact) {
+                    Row(
+                        Modifier.widthIn(max = 400.dp).verticalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CallAvatar(peerName, compact = true)
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) { description() }
+                    }
+                } else {
+                    Column(
+                        Modifier.widthIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(9.dp),
+                    ) {
+                        CallAvatar(peerName, compact = false)
+                        description()
+                    }
+                }
             }
         }
 
@@ -187,7 +199,7 @@ fun CallOverlay(
             }
         }
 
-        if (!finished && (hasVideo || state.sharing || state.connectedAtMs != null)) {
+        if (showMetrics) {
             Row(
                 Modifier.align(Alignment.TopCenter).statusBarsPadding()
                     .padding(horizontal = 12.dp, vertical = if (compact) 4.dp else 12.dp)
@@ -264,6 +276,21 @@ fun CallOverlay(
                 onClick = onEnd,
             )
         }
+    }
+}
+
+@Composable
+private fun CallAvatar(name: String, compact: Boolean) {
+    val initial = name.trim().let {
+        if (it.isBlank()) "?" else String(Character.toChars(it.codePointAt(0))).uppercase()
+    }
+    Box(
+        Modifier.size(if (compact) 68.dp else 108.dp).clip(CircleShape)
+            .background(Brush.linearGradient(listOf(Color(0xFF28766E), Color(0xFF18484C))))
+            .border(1.dp, Color(0x4084E8CF), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(initial, color = Color(0xFFE1FFF6), fontSize = if (compact) 27.sp else 40.sp, fontWeight = FontWeight.Bold)
     }
 }
 
