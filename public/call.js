@@ -33,7 +33,7 @@ export class CallUI {
      clearTimeout(this.pubRetry);this.pubRetry=null;this.recovering=false
    }
    if(this.subRetry){clearTimeout(this.subRetry);this.subRetry=null}
-   if(!this.pub||this.pub.connectionState==='failed')this.recover();
+   if(!this.pub||this.pub.connectionState==='failed'||this.pub.resetOnReconnect)this.recover();
    else this.refresh().catch(()=>{})
  });
  document.addEventListener('visibilitychange',()=>{
@@ -249,6 +249,7 @@ export class CallUI {
      if(this[role]!==pc)return;
      clearTimeout(pc.disconnectTimer);
      if(pc.connectionState==='connected'){
+       pc.resetOnReconnect=false;
        this[issue]='';
        this.draw()
      }else if(pc.connectionState==='disconnected'||pc.connectionState==='failed'){
@@ -541,6 +542,8 @@ export class CallUI {
    if(this.recovering||!this.joined||this.busy)return;
    const epoch=this.epoch;
    if(navigator.onLine===false){
+     // The disconnect timer has already fired. ICE may stay disconnected until reset.
+     if(this.pub)this.pub.resetOnReconnect=true;
      this.publisherIssue='等待网络恢复';this.draw();return
    }
    this.recovering=true;this.publisherIssue='正在恢复发送连接';
@@ -555,6 +558,8 @@ export class CallUI {
      this.draw();this.refresh().catch(()=>{})
    }catch(e){
      if(epoch!==this.epoch)return;
+     // A connected transport is unusable if the server did not acknowledge ready.
+     this.closePC('pub');this.publisherIssue='正在恢复发送连接';this.draw();
      if(retryable(e)&&(navigator.onLine===false||++this.retries<3)){
        this.pubRetry=setTimeout(()=>{this.pubRetry=null;this.recovering=false;this.recover()},this.retries>1?5000:2000);
        return

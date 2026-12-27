@@ -820,3 +820,50 @@ test('a publisher reset discards its pending screen without unlocking a newer sw
   });
   assert.deepEqual(state,{stopped:true,busy:true,sharing:true,closed:true});
 });
+
+test('going online resumes an overdue publisher reset even before ICE reports failure',async t=>{
+  const page=await groupVideo(t);
+  const result=await page.evaluate(async()=>{
+    const ui=window.groupCall;
+    let online=false,resets=0;
+    Object.defineProperty(navigator,'onLine',{get:()=>online});
+    const camera=ui.local.getVideoTracks()[0];
+    camera.enabled=false;
+    ui.pub={connectionState:'disconnected',close(){}};
+    ui.lastBeat=Date.now();
+    ui.op=async name=>{if(name==='reset-publisher')resets++};
+    ui.publish=async()=>{ui.pub={connectionState:'connected',close(){}}};
+    ui.refresh=async()=>{};
+    // The six-second disconnect grace period elapsed while the network was down.
+    await ui.recover();
+    const waiting=ui.publisherIssue;
+    online=true;
+    window.dispatchEvent(new Event('online'));
+    await new Promise(resolve=>setTimeout(resolve,0));
+    const state={waiting,resets,issue:ui.publisherIssue,muted:!camera.enabled};
+    ui.cleanup();
+    return state;
+  });
+  assert.deepEqual(result,{waiting:'等待网络恢复',resets:1,issue:'',muted:true});
+});
+
+test('online resumes a failed ready request even when the old transport is connected',async t=>{
+  const page=await groupVideo(t);
+  const resets=await page.evaluate(async()=>{
+    const ui=window.groupCall;
+    let count=0;
+    ui.lastBeat=Date.now();
+    ui.op=async name=>{if(name==='reset-publisher')count++};
+    ui.publish=async()=>{
+      ui.pub={connectionState:'connected',close(){}};
+      if(count===1)throw Object.assign(Error('ready'),{status:503});
+    };
+    ui.refresh=async()=>{};
+    await ui.recover();
+    window.dispatchEvent(new Event('online'));
+    await new Promise(resolve=>setTimeout(resolve,0));
+    ui.cleanup();
+    return count;
+  });
+  assert.equal(resets,2);
+});
