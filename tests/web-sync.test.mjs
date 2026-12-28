@@ -1750,3 +1750,31 @@ test('search keeps the keyword editable and namesake IDs readable beside long da
     }))
   }
 });
+
+test('landscape dialing keeps the close button in reach and follows the focused peer across presence changes',async t=>{
+  const {page,sockets,requests}=await fixture(t);
+  const members=Array.from({length:14},(_,i)=>({id:'1234567'+i,nickname:'同名成员'.repeat(6)}));
+  const presence=members=>sockets[0].send(JSON.stringify({type:'presence',members,count:members.length,livePeers:[]}));
+  await resizeDialogViewport(page,{width:640,height:320});
+  presence(members);
+  await page.click('#videoCall');
+  const list=page.locator('#dialPeople'),cancel=page.locator('#cancelDial');
+  await list.locator('button').last().waitFor();
+  assert.equal(await page.textContent('#dialCount'),'可呼叫 14 人');
+  assert.equal(await page.textContent('#dialRoom'),'公共大厅');
+  assert.ok(await cancel.evaluate(el=>el===document.activeElement&&el.getBoundingClientRect().bottom<=innerHeight));
+  assert.ok(await list.evaluate(el=>el.clientHeight>=100&&el.scrollHeight>el.clientHeight));
+  await list.locator('button').nth(7).focus();
+  presence(members.slice(2));
+  await page.waitForFunction(()=>document.querySelectorAll('#dialPeople button').length===12);
+  assert.equal(await page.locator(':focus small').textContent(),'#12345677');
+  presence(members.slice(8));
+  await page.waitForFunction(()=>document.querySelectorAll('#dialPeople button').length===6);
+  assert.ok(await cancel.evaluate(el=>el===document.activeElement));
+  presence([]);
+  await list.getByText('暂无其他在线成员').waitFor();
+  assert.ok(await cancel.evaluate(el=>el===document.activeElement));
+  await page.keyboard.press('Enter');
+  assert.equal(await page.isVisible('#dialDialog'),false);
+  assert.ok(!requests.some(p=>p.endsWith('/call-start')))
+});

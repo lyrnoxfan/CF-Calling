@@ -1046,15 +1046,22 @@ $('sendRecord').onclick=()=>{
 let dialKind;
 function drawPeople(){
   const list=$('dialPeople');
-  list.replaceChildren();
-  for(const peer of online){
-    if(peer.id===self?.id)continue;
+  const active=list.contains(document.activeElement)?document.activeElement.dataset.peer:null;
+  const rows=online.filter(peer=>peer.id!==self?.id).map(peer=>{
     const row=personRow(peer,'dial-person');
+    row.dataset.peer=peer.id;
     row.append($(dialKind==='video'?'videoCall':'audioCall').querySelector('svg').cloneNode(true));
     row.onclick=()=>{$('dialDialog').close();call.start(dialKind,peer.id)};
-    list.append(row)
+    return row
+  });
+  $('dialCount').textContent=rows.length?'可呼叫 '+rows.length+' 人':'';
+  list.replaceChildren(...rows);
+  if(!rows.length)list.append(newEl('div','dial-empty','暂无其他在线成员'));
+  if(active){
+    const target=rows.find(row=>row.dataset.peer===active)||$('cancelDial');
+    target.focus({preventScroll:true});
+    target.scrollIntoView({block:'nearest'})
   }
-  if(!list.childElementCount)list.textContent='暂无其他在线成员'
 }
 function dial(kind){
   if(!call.canUseMic())return;
@@ -1067,8 +1074,14 @@ function dial(kind){
   }
   dialKind=kind;
   $('dialTitle').textContent=kind==='audio'?'发起语音通话':'发起视频通话';
-  drawPeople();$('dialDialog').showModal()
+  $('dialRoom').textContent=$('roomName').textContent;
+  drawPeople();$('dialPeople').scrollTop=0;$('dialDialog').showModal()
 }
+$('dialDialog').addEventListener('close',()=>{
+  if($('dialDialog').open)return;
+  $('dialRoom').textContent=$('dialCount').textContent='';
+  $('dialPeople').replaceChildren()
+});
 $('cancelDial').onclick=()=>$('dialDialog').close();
 $('groupDial').onclick=()=>{$('dialDialog').close();call.start(dialKind,null)};
 $('clearTarget').onclick=()=>{selected=null;renderMembers(online)};
