@@ -2279,3 +2279,43 @@ test('grouped messages keep one avatar and a visible short ID even after a delet
   await last.locator('.nickname').waitFor();
   assert.deepEqual(await avatars(),['a','c','d']);
 });
+
+test('a slow call snapshot survives the next poll while a stalled body times out and unload aborts it',async t=>{
+  const {page}=await fixture(t);
+  await page.clock.install();
+  await page.evaluate(async()=>{
+    const {CallUI}=await import('/call.js');
+    const ui=window.slowCall=new CallUI({self:()=>({id:'me'}),room:()=>'slow',notice:()=>{}});
+    const invite=window.slowInvite={id:'first',kind:'audio',owner:'alpha',invited:true,members:[]};
+    await ui.refresh({call:invite});
+    const original=window.fetch,reads=window.reads=[];
+    window.fetch=async(url,options)=>{
+      if(url!=='/api/r/slow/call-state')return original(url,options);
+      const read=Promise.withResolvers();
+      reads.push({...read,signal:options.signal});
+      options.signal?.addEventListener('abort',()=>read.reject(options.signal.reason),{once:true});
+      return {ok:true,json:()=>read.promise}
+    };
+    window.slowResult=ui.refresh();
+  });
+  await page.clock.fastForward(7001);
+  assert.equal(await page.evaluate(()=>reads.length),1);
+  assert.equal(await page.evaluate(async()=>{
+    reads[0].resolve({call:{...slowInvite,id:'second'}});
+    await slowResult;
+    return slowCall.call.id
+  }),'second');
+  await page.evaluate(()=>{window.timed=slowCall.refresh().catch(error=>error.message)});
+  await page.clock.fastForward(15001);
+  assert.equal(await page.evaluate(()=>reads[1].signal.aborted),true);
+  assert.match(await page.evaluate(()=>timed),/超时/);
+  await page.clock.fastForward(7001);
+  assert.equal(await page.evaluate(()=>reads.length),3);
+  assert.ok(await page.evaluate(async()=>{
+    await slowCall.refresh({call:{...slowInvite,id:'third'}});
+    const last=slowCall.refresh();
+    slowCall.unload();
+    await last;
+    return reads[2].signal.aborted&&reads[3].signal.aborted&&!slowCall.call
+  }));
+});

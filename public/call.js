@@ -47,7 +47,8 @@ export class CallUI {
  if($('foldCall'))$('foldCall').onclick=()=>this.fold(!this.folded);
  // Idle rooms receive call-changed over WebSocket. Retain a slow reconciliation poll.
  this.poll=setInterval(()=>{
-   if(navigator.onLine===false)return;
+   // Only an explicit update may supersede a read slower than the poll period.
+   if(navigator.onLine===false||this.stateRequest)return;
    if(!this.call&&connected?.()&&Date.now()-this.lastRefresh<60000)return;
    this.refresh().catch(()=>{})
  },7000);$('acceptCall').onclick=()=>this.join();$('declineCall').onclick=()=>this.decline();$('hangup').onclick=()=>this.leave();$('mute').onclick=()=>{const t=this.local?.getAudioTracks()[0];if(t){t.enabled=!t.enabled;this.devices()}};$('camera').onclick=()=>{const t=this.local?.getVideoTracks()[0];if(t){t.enabled=!t.enabled;this.devices()}};$('flip').onclick=()=>this.flip();$('callFullscreen').onclick=()=>this.toggleFullscreen();for(const event of ['fullscreenchange','webkitfullscreenchange'])document.addEventListener(event,()=>this._onFsChange());
@@ -89,17 +90,32 @@ export class CallUI {
      session.removeEventListener('abort',cancel)
    }
  }
+ cancelStateRead(){
+   this.stateRequest?.abort();
+   this.stateRequest=null
+ }
  async refresh(snapshot){
    if(!this.self())return;
-   const rid=this.room(),ticket=this.refreshTicket=Symbol();
-   let b;
-   try{b=snapshot??await this.postState()}
-   catch(e){
-     if(ticket!==this.refreshTicket||rid!==this.room())return;
-     if(expired(e)&&(this.joined||this.busy||this.call))this.endLocally('当前会话已失效，通话已停止');
-     throw e
+   this.cancelStateRead();
+   let b=snapshot;
+   if(!b){
+     const rid=this.room(),request=this.stateRequest=new AbortController();
+     const stale=()=>request!==this.stateRequest||rid!==this.room();
+     const timer=setTimeout(()=>request.abort(new Error('读取通话状态超时，请重试')),15000);
+     try{
+       b=await this.postState(request.signal);
+       if(stale())return;
+       if(request.signal.aborted)throw request.signal.reason
+     }catch(e){
+       if(stale())return;
+       const reason=request.signal.reason??e;
+       if(expired(e)&&(this.joined||this.busy||this.call))this.endLocally('当前会话已失效，通话已停止');
+       throw reason
+     }finally{
+       clearTimeout(timer);
+       if(this.stateRequest===request)this.stateRequest=null
+     }
    }
-   if(ticket!==this.refreshTicket||rid!==this.room())return;
    // Reconcile once after the state → socket handoff, then rely on call-changed.
    this.lastRefresh=snapshot?0:Date.now();
    const c=b.call;
@@ -118,8 +134,8 @@ export class CallUI {
    this.draw();
    if(this.joined&&!this.busy&&!this.recovering&&this.pub?.connectionState==='connected')await this.sync()
  }
- async postState(){
-   const r=await fetch(`/api/r/${this.room()}/call-state`,{cache:'no-store'});
+ async postState(signal){
+   const r=await fetch(`/api/r/${this.room()}/call-state`,{cache:'no-store',signal});
    if(!r.ok){
      const b=await r.json().catch(()=>null);
      throw Object.assign(new Error(b?.error||'读取通话状态失败'),{status:r.status})
@@ -241,7 +257,7 @@ export class CallUI {
    try{
      const b=await this.awaitSetup(this.post('call-start',{kind,target}));
      if(epoch!==this.epoch){this.release(room,b.call.id,'cancel');return}
-     this.refreshTicket=null;this.call=b.call;
+     this.cancelStateRead();this.call=b.call;
    }catch(e){if(epoch===this.epoch)this.notice(e.message);return}
    finally{
      if(epoch===this.epoch){
@@ -268,7 +284,7 @@ export class CallUI {
      this.status='正在加入通话';this.draw();
      const b=await this.awaitSetup(this.op('join'));
      if(stale()){this.release(room,call.id,'leave',b.call.cap);return}
-     this.refreshTicket=null;this.call=b.call;this.cap=b.call.cap;this.joined=true;this.ice=b.iceServers;
+     this.cancelStateRead();this.call=b.call;this.cap=b.call.cap;this.joined=true;this.ice=b.iceServers;
      this.status='正在连接媒体';this.localView();this.draw();
      this.session=new AbortController();
      this.lastBeat=Date.now();this.armExpiry();this.scheduleBeat(HEART_INTERVAL);
@@ -750,7 +766,7 @@ export class CallUI {
    if(c&&op)this.release(room,c.id,op,cap)
  }
  cleanup(){
-   this.epoch++;this.starting=null;this.declining=false;this.refreshTicket=null;this.cap=null;this.busy=false;this.connectedAt=undefined;
+   this.epoch++;this.starting=null;this.declining=false;this.cancelStateRead();this.cap=null;this.busy=false;this.connectedAt=undefined;
    this.flipping=false;this.syncing=false;this.recovering=false;this.again=false;this.focusedMember=null;
    this.exitFullscreen();this.fold(false);this.joined=false;
    for(const timer of [this.heart,this.expiry,this.subRetry,this.pubRetry])clearTimeout(timer);

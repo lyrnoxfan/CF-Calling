@@ -707,7 +707,7 @@ function clearIdentity(){
   closeRoomPrompt();
   disconnect();roomGeneration++;loaded=false;next=null;
   live.dismissDock();$('liveDialog').close();$('leaveConversation').close('stay');
-  call.unload();call.call=null;call.refreshTicket=null;call.draw();
+  call.unload();call.call=null;call.draw();
   cancelUpload();cancelRecording();alerts.close();
   for(const id of ['searchDialog','lightbox','forwardDialog','deleteDialog'])$(id).close();
   navigation.inbox();outbox.activate(null);outbox.clear();drafts.clear();visited.clear();directRooms.clear();
