@@ -552,6 +552,7 @@ for(const kind of ['audio','video'])test(kind+' hangup stops devices before the 
     await page.click('#'+kind+'Call');await page.click('#groupDial');
     const payload=(await pending).postDataJSON();
     assert.deepEqual(payload.tracks.map(t=>t.kind).sort(),kind==='audio'?['audio']:['audio','video']);
+    assert.ok(await page.evaluate(()=>window.tracks.every(track=>track.enabled)));
     assert.equal(await page.isVisible('#camera'),kind==='video');
     await page.click('#mute');
     assert.equal(await page.getAttribute('#mute','aria-pressed'),'false');
@@ -700,6 +701,63 @@ test('eight video tiles scroll without shrinking their pictures under the contro
         rect('#hangup').bottom<=innerHeight;
     }),JSON.stringify(viewport));
   }
+});
+
+// Eight seconds of silent PCM let Chromium drive the real media events and seek bar.
+function silentVoice(){
+  const data=Buffer.alloc(8000*8,128),header=Buffer.alloc(44);
+  header.write('RIFF');header.writeUInt32LE(data.length+36,4);header.write('WAVEfmt ',8);
+  header.writeUInt32LE(16,16);header.writeUInt16LE(1,20);header.writeUInt16LE(1,22);
+  header.writeUInt32LE(8000,24);header.writeUInt32LE(8000,28);header.writeUInt16LE(1,32);
+  header.writeUInt16LE(8,34);header.write('data',36);header.writeUInt32LE(data.length,40);
+  return Buffer.concat([header,data])
+}
+
+test('compact voice bubbles retry, seek and stop before another message or deletion',async t=>{
+  let attempts=0;
+  const {page,sockets}=await fixture(t,async(path,route)=>{
+    if(path.endsWith('/history')){
+      const voice={...message('first',null),kind:'audio',size:64044,duration:8};
+      await route.fulfill({json:{messages:[message('before','这是今天的录音'),voice,
+        {...voice,id:'second',mine:true,authorId:'me',nickname:'我',duration:null}],next:null}})
+    }else if(path.endsWith('/download/first')&&++attempts===1){
+      await route.fulfill({status:503,json:{error:'暂时不可用'}})
+    }else if(path.includes('/download/'))await route.fulfill({json:{url:'/api/voice.wav'}});
+    else if(path==='/api/voice.wav')await route.fulfill({status:206,headers:{'Accept-Ranges':'bytes','Content-Range':'bytes 0-64043/64044'},contentType:'audio/wav',body:silentVoice()});
+    else return false;
+    return true;
+  });
+  const first=page.locator('[data-id=first] .bubble'),second=page.locator('[data-id=second] .bubble');
+  await first.getByRole('button',{name:'重试加载语音'}).click();
+  await second.getByText('0:08').waitFor();
+  await first.getByRole('button',{name:'播放语音'}).waitFor();
+  assert.equal(attempts,2);
+  for(const [width,height] of [[320,640],[1220,760]]){
+    await resizeViewport(page,{width,height});
+    for(const bubble of [first,second]){
+      const rect=await bubble.boundingBox(),play=await bubble.locator('.voice-toggle').boundingBox();
+      assert.ok(rect.width<=186&&rect.height<=52&&rect.x>=0&&rect.x+rect.width<=width);
+      assert.ok(play.width>=44&&play.height>=44);
+    }
+  }
+  await first.getByRole('button',{name:'播放语音'}).click();
+  await first.getByRole('button',{name:'暂停语音'}).click();
+  await first.getByRole('slider').evaluate(el=>{
+    el.value='4';el.dispatchEvent(new Event('input'));
+  });
+  await first.getByText('0:04').waitFor();
+  assert.equal(await first.locator('.played').count(),9);
+  await first.getByRole('button',{name:'继续播放语音'}).click();
+  await second.getByRole('button',{name:'播放语音'}).click();
+  await second.getByRole('button',{name:'暂停语音'}).waitFor();
+  assert.ok(await first.locator('audio').evaluate(el=>el.paused&&el.currentTime===0));
+  await second.getByRole('button',{name:'停止语音'}).click();
+  await second.getByText('0:08').waitFor();
+  await first.getByRole('button',{name:'播放语音'}).click();
+  const audio=await first.locator('audio').elementHandle();
+  sockets[0].send(JSON.stringify({type:'deleted',id:'first'}));
+  await page.getByText('消息已删除').waitFor();
+  assert.ok(await audio.evaluate(el=>el.paused));
 });
 
 test('a failed preview stays retryable in its bubble and uses a fresh ticket',async t=>{
