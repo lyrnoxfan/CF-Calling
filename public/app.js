@@ -443,15 +443,26 @@ async function resync(){
 }
 function handleAuth(e){
   notice(e.message);
-  if(e.status===403){outbox.activate(null);disconnect();showRoomPrompt('resume')}
-  if(e.status===401){clearIdentity();if(!$('entry').open)$('entry').showModal()}
-  if(e.status===404&&room.startsWith('dm-')){
-    outbox.activate(null);disconnect();clearConversationView();
+  if(e.status===401){clearIdentity();if(!$('entry').open)$('entry').showModal();return}
+  const missingDirect=e.status===404&&room.startsWith('dm-');
+  if(e.status!==403&&!missingDirect)return;
+  // A rejected room grant must invalidate device requests as well as the socket.
+  // Ordinary offline reconnects still keep the call and its mute settings.
+  outbox.activate(null);disconnect();roomGeneration++;loaded=false;next=null;
+  call.unload();cancelUpload();alerts.close();
+  if(missingDirect||microphoneRequest)cancelRecording();
+  else if(rec?.state==='recording')rec.stop();
+  else if(recordBlob)$('recordPreview').pause();
+  live.dismissDock();$('liveDialog').close();$('leaveConversation').close('stay');
+  closeMessageMenu();clearReply();
+  for(const id of ['searchDialog','forwardDialog','deleteDialog'])$(id).close();
+  clearConversationView();
+  if(missingDirect){
     visited.delete(room);directRooms.delete(room);drafts.delete(room);renderRecent();
     $('messageText').value='';$('messageText').readOnly=true;$('messageText').oninput();
     $('roomName').textContent='无法打开私聊';$('empty').hidden=true;
     localStorage.removeItem('chat-room')
-  }
+  }else showRoomPrompt('resume')
 }
 function status(kind,label){$('connection').className='connection '+kind;$('connection').textContent=label}
 function disconnect(){
@@ -674,7 +685,8 @@ function showRoomPrompt(mode){
   }
   if(!join){
     $('privateTitle').textContent=create?'新建群聊':'重新进入群聊';
-    $('privateHint').textContent=create?'口令至少 8 个字符，请只分享给信任的人。':'访问已过期，请重新输入群聊口令。';
+    const roomNumber=/^\d{10}$/.test(room)?'房号 '+room+' · ':'';
+    $('privateHint').textContent=create?'口令至少 8 个字符，请只分享给信任的人。':roomNumber+'访问已过期，请重新输入群聊口令。';
     $('roomLabel').hidden=!create;
     $('roomInput').required=create;
     $('password').autocomplete=create?'new-password':'off'
@@ -682,9 +694,14 @@ function showRoomPrompt(mode){
   error.textContent='';
   form.oninput=()=>{error.textContent=''};
   busy(false);
-  const cancel=()=>{
+  const cancel=async()=>{
     closeRoomPrompt();
-    if(mode==='resume')switchRoom('lobby')
+    if(mode==='resume'&&room!=='lobby'){
+      const generation=roomGeneration;
+      await switchRoom('lobby');
+      // Choosing to keep a voice draft leaves this room locked.
+      if(roomGeneration===generation&&!roomPrompt)showRoomPrompt('resume')
+    }
   };
   dialog.oncancel=event=>{event.preventDefault();cancel()};
   $(join?'joinRoomCancel':'privateCancel').onclick=cancel;

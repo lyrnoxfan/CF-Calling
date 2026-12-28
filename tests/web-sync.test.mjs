@@ -492,11 +492,7 @@ test('direct calls target the online peer and never fall back to group dialing',
 function mediaCall(kind){
   return {id:'call-1',kind,owner:'me',created:Date.now(),members:[],target:null}
 }
-test('hangup during camera permission releases late tracks and never joins',async t=>{
-  const {page,requests}=await fixture(t,async(path,route)=>{
-    if(!path.endsWith('/call-start'))return false;
-    await route.fulfill({json:{call:mediaCall('video')}});return true
-  });
+async function startPendingVideoCall(page){
   await page.evaluate(()=>{
     navigator.mediaDevices.getUserMedia=()=>new Promise(resolve=>{
       window.grant=()=>{
@@ -508,6 +504,13 @@ test('hangup during camera permission releases late tracks and never joins',asyn
   });
   await page.click('#videoCall');await page.click('#groupDial');
   await page.waitForFunction(()=>!!window.grant);
+}
+test('hangup during camera permission releases late tracks and never joins',async t=>{
+  const {page,requests}=await fixture(t,async(path,route)=>{
+    if(!path.endsWith('/call-start'))return false;
+    await route.fulfill({json:{call:mediaCall('video')}});return true
+  });
+  await startPendingVideoCall(page);
   await page.click('#hangup');
   await page.evaluate(()=>window.grant());
   await page.waitForFunction(()=>window.track.readyState==='ended');
@@ -1476,13 +1479,7 @@ test('video captions keep namesake IDs visible beside focus controls on narrow a
   assert.equal(await pin.getAttribute('aria-label'),'还原 '+name+' · #88888888');
 });
 
-test('an unresolved attachment cannot discard an unsent voice preview',async t=>{
-  const uploads=[];
-  const {page}=await fixture(t,async(path,route)=>{
-    if(!path.endsWith('/upload'))return false;
-    uploads.push(route.request().postDataJSON());
-    await route.fulfill({status:503,json:{error:'稍后重试'}});return true
-  });
+async function beginRecording(page){
   await page.evaluate(()=>{
     window.MediaRecorder=class extends MediaRecorder{
       constructor(...args){
@@ -1497,6 +1494,16 @@ test('an unresolved attachment cannot discard an unsent voice preview',async t=>
   });
   await page.click('#record');
   await page.locator('#stopRecord').waitFor();
+}
+
+test('an unresolved attachment cannot discard an unsent voice preview',async t=>{
+  const uploads=[];
+  const {page}=await fixture(t,async(path,route)=>{
+    if(!path.endsWith('/upload'))return false;
+    uploads.push(route.request().postDataJSON());
+    await route.fulfill({status:503,json:{error:'稍后重试'}});return true
+  });
+  await beginRecording(page);
   await page.setInputFiles('#file',{name:'notes.txt',mimeType:'text/plain',buffer:Buffer.from('hello')});
   await page.locator('#retryUpload').waitFor();
   await page.waitForFunction(()=>window.hasAudio);
@@ -1524,4 +1531,98 @@ test('an unresolved attachment cannot discard an unsent voice preview',async t=>
   assert.equal(uploads[1].kind,'audio');
   assert.equal(uploads[1].size,bytes);
   await page.evaluate(()=>testAudio.close());
+});
+
+test('room authorization loss cancels pending call permission and clears private history before re-entry',async t=>{
+  let expired=false;
+  const {page,requests}=await fixture(t,async(path,route)=>{
+    if(path.endsWith('/call-start'))await route.fulfill({json:{call:mediaCall('video')}});
+    else if(path.endsWith('/1234567890/history')){
+      if(expired)await route.fulfill({status:403,json:{error:'访问已过期'}});
+      else await route.fulfill({json:{messages:[message('private','群内内容')],next:'past'}});
+    }else return false;
+    return true
+  });
+  await page.click('#moreToggle');await page.click('#joinRoomMore');
+  await page.fill('#joinRoomCode','1234567890');await page.fill('#joinRoomPassword','secret');
+  await page.click('#joinRoomForm button[type=submit]');
+  await page.getByText('群内内容').waitFor();
+  await page.fill('#messageText','保留草稿');
+  await startPendingVideoCall(page);
+  expired=true;
+  await page.click('#older');
+  await page.locator('#private[open]').waitFor();
+  assert.equal(await page.isVisible('#callPanel'),false);
+  assert.equal(await page.locator('#messageList').textContent(),'');
+  assert.match(await page.textContent('#privateHint'),/1234567890/);
+  await page.evaluate(()=>window.grant());
+  await page.waitForFunction(()=>window.track.readyState==='ended');
+  assert.ok(!requests.some(p=>p.endsWith('/call-join')));
+  expired=false;
+  await page.fill('#password','secret');await page.click('#privateForm button[type=submit]');
+  await page.getByText('群内内容').waitFor();
+  assert.equal(await page.inputValue('#messageText'),'保留草稿');
+});
+
+test('a missing direct room releases a pending microphone and closes its search results',async t=>{
+  let removed=false;
+  const {page}=await fixture(t,async(path,route)=>{
+    if(path==='/api/contacts/open'){
+      const links=[{id:'peer',tag:'abcd1234',nickname:'同学',status:'friend',roomId:'dm-private'}];
+      await route.fulfill({json:{code:'QLD1.test',links}});
+    }else if(path==='/api/r/dm-private/state'){
+      if(removed)await route.fulfill({status:404,json:{error:'私聊已失效'}});
+      else await route.fulfill({json:{room:{id:'dm-private',name:'同学',kind:'private',direct:true},call:null}});
+    }else if(path.endsWith('/search')){
+      await route.fulfill({json:{results:[{...message('old',null),snippet:'私聊片段'}]}});
+    }else return false;
+    return true
+  });
+  await page.setViewportSize({width:1100,height:760});
+  await page.click('#contactsTab');await page.click('button.contact-row');
+  await page.getByText('历史-dm-private').waitFor();
+  await page.evaluate(()=>{
+    navigator.mediaDevices.getUserMedia=()=>new Promise(resolve=>{
+      window.grant=()=>resolve({getTracks:()=>[{stop(){window.stopped=true}}]})
+    })
+  });
+  await page.click('#record');await page.click('#chatSearch');
+  await page.fill('#searchInput','私聊');await page.click('#searchSubmit');
+  await page.locator('.search-result').waitFor();
+  removed=true;
+  await page.evaluate(()=>{
+    window.dispatchEvent(new Event('offline'));window.dispatchEvent(new Event('online'))
+  });
+  await page.getByText('无法打开私聊').waitFor();
+  assert.equal(await page.isVisible('#searchDialog'),false);
+  assert.equal(await page.textContent('#searchResults'),'');
+  await page.evaluate(()=>window.grant());
+  await page.waitForFunction(()=>window.stopped);
+  assert.equal(await page.isVisible('#recorder'),false);
+});
+
+test('keeping a voice draft after group access expires returns to the password prompt',async t=>{
+  let expired=false;
+  const {page}=await fixture(t,async(path,route)=>{
+    if(path!=='/api/r/1234567890/state'||!expired)return false;
+    await route.fulfill({status:403,json:{error:'访问已过期'}});return true
+  });
+  await joinPrivate(page);
+  await beginRecording(page);
+  await page.waitForFunction(()=>window.hasAudio);
+  expired=true;
+  await page.evaluate(()=>{
+    window.dispatchEvent(new Event('offline'));window.dispatchEvent(new Event('online'))
+  });
+  await page.locator('#private[open]').waitFor();
+  await page.locator('#recordPreview').waitFor();
+  await page.click('#privateCancel');
+  await page.click('#leaveConversation [value=stay]');
+  await page.locator('#private[open]').waitFor();
+  assert.equal(await page.textContent('#messageList'),'');
+  expired=false;
+  await page.fill('#password','password');await page.click('#privateForm button[type=submit]');
+  await page.getByText('历史-1234567890').waitFor();
+  assert.ok(await page.isEnabled('#sendRecord'));
+  await page.click('#cancelRecord');await page.evaluate(()=>testAudio.close());
 });
