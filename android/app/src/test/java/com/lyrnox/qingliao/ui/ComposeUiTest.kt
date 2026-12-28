@@ -1,6 +1,8 @@
 package com.lyrnox.qingliao.ui
 
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.ui.test.onRoot
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -256,6 +258,33 @@ class ComposeUiTest {
         composeRule.onNodeWithContentDescription("暂停视频").assertDoesNotExist()
         composeRule.onNodeWithContentDescription("静音").assertIsDisplayed().performClick()
         composeRule.onNodeWithContentDescription("挂断").assertIsDisplayed().performClick()
+    }
+
+    @Test
+    @Config(qualifiers = "w640dp-h320dp-land")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun callControlsStayAboveNavigationAndClearTheSideCutoutAfterFailure() {
+        var failed by mutableStateOf(false)
+        composeRule.setContent {
+            QingliaoTheme(darkTheme = false) {
+                CallOverlay(
+                    CallUiState(phase = if (failed) CallPhase.FAILED else CallPhase.CONNECTED),
+                    "公共大厅", null, null, {}, {}, { failed = true },
+                    safeInsets = WindowInsets(left = 60.dp, top = 24.dp, bottom = 48.dp),
+                )
+            }
+        }
+        val root = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
+        for (label in listOf("挂断", "关闭")) {
+            val button = composeRule.onNodeWithContentDescription(label).assertIsDisplayed()
+            val bounds = button.fetchSemanticsNode().boundsInRoot
+            with(composeRule.density) {
+                assertTrue(bounds.bottom <= root.bottom - 56.dp.toPx())
+                assertTrue(bounds.height >= 64.dp.toPx())
+                if (label == "关闭") assertEquals(root.center.x + 30.dp.toPx(), bounds.center.x, 1f)
+            }
+            button.performClick()
+        }
     }
 
     @Test

@@ -38,7 +38,7 @@ jobs:
           test -f "$ANDROID_AVD_HOME/call-test.avd/config.ini"
           echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx call-test
-      - name: Verify audio and camera offers and failed-call cleanup on emulator
+      - name: Verify audio and camera offers, cleanup and call window insets on emulator
         run: |
           set -euo pipefail
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
@@ -55,6 +55,6 @@ jobs:
           ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest
           adb install -r app/build/outputs/apk/debug/app-debug.apk
           adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-          adb shell am instrument -w -e class com.lyrnox.qingliao.CallInstrumentedTest \
+          adb shell am instrument -w -e class com.lyrnox.qingliao.CallInstrumentedTest,com.lyrnox.qingliao.CallWindowInstrumentedTest \
             com.lyrnox.qingliao.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/native-checks.txt"
-          grep -Fq "OK (2 tests)" "$RUNNER_TEMP/native-checks.txt"
+          grep -Fq "OK (3 tests)" "$RUNNER_TEMP/native-checks.txt"

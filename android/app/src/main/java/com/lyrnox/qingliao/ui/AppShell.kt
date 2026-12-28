@@ -105,8 +105,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.activity.ComponentDialog
+import androidx.compose.runtime.rememberCompositionContext
+import androidx.compose.ui.platform.ComposeView
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -1092,6 +1094,42 @@ private fun RepositoryChatPane(
     }
 }
 
+// Compose 1.7's width-unconstrained Dialog fixes its window to screenHeightDp,
+// which can exclude system bars. Let Android measure the actual window instead.
+@Composable
+internal fun FullScreenCallWindow(content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val parent = rememberCompositionContext()
+    val currentContent by rememberUpdatedState(content)
+    DisposableEffect(context, parent) {
+        val dialog = ComponentDialog(context, com.lyrnox.qingliao.R.style.Theme_Qingliao_Call)
+        dialog.setCancelable(false)
+        val window = checkNotNull(dialog.window)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        val view = ComposeView(dialog.context).apply {
+            setParentCompositionContext(parent)
+            setContent { currentContent() }
+        }
+        dialog.setContentView(view)
+        dialog.show()
+        val match = android.view.ViewGroup.LayoutParams.MATCH_PARENT
+        window.setLayout(match, match)
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
+        onDispose {
+            dialog.dismiss()
+            view.disposeComposition()
+        }
+    }
+}
+
 @Composable
 private fun ActiveCallOverlay(
     session: CallSession,
@@ -1111,14 +1149,7 @@ private fun ActiveCallOverlay(
             onEnd()
         }
     }
-    Dialog(
-        onDismissRequest = {},
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-            dismissOnClickOutside = false,
-        ),
-    ) {
+    FullScreenCallWindow {
         CallOverlay(
             state = state,
             peerName = peerName,

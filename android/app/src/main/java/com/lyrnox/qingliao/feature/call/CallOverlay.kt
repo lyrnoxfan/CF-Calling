@@ -21,12 +21,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.CornerRadius
@@ -84,8 +85,8 @@ fun CallOverlay(
     onToggleCamera: () -> Unit,
     onEnd: () -> Unit,
     onShare: () -> Unit = {},
+    safeInsets: WindowInsets = WindowInsets.safeDrawing,
 ) {
-    val compact = LocalConfiguration.current.screenHeightDp < 480
     val finished = state.phase == CallPhase.FAILED || state.phase == CallPhase.ENDED
     val videos = state.videos.filter { it.eglContext != null }
     val hasVideo = videos.isNotEmpty()
@@ -110,12 +111,13 @@ fun CallOverlay(
         if (keepAwake) view.keepScreenOn = true
         onDispose { if (keepAwake) view.keepScreenOn = previous }
     }
-    Box(
+    BoxWithConstraints(
         Modifier.fillMaxSize().background(
             Brush.verticalGradient(listOf(Color(0xFF193C3B), Color(0xFF0B191D), Color(0xFF071115)))
-        ),
+        ).windowInsetsPadding(safeInsets),
         contentAlignment = Alignment.Center,
     ) {
+        val compact = maxHeight < 480.dp
         if (group) {
             val tiles = if (!state.sharing && state.cameraEnabled && localTrack != null && localEgl != null) {
                 videos + RemoteCallVideo("", localTrack, localEgl, "我")
@@ -124,8 +126,8 @@ fun CallOverlay(
                 tiles,
                 pinned = retained,
                 onFocus = { selected = it },
-                modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
-                    .padding(top = if (compact) 42.dp else 62.dp, bottom = if (compact) 94.dp else 132.dp),
+                modifier = Modifier.fillMaxSize()
+                    .padding(top = if (compact) 42.dp else 62.dp, bottom = if (compact) 108.dp else 144.dp),
             )
         } else if (hasVideo) {
             val remote = videos.first()
@@ -137,10 +139,10 @@ fun CallOverlay(
             )
         } else {
             Box(
-                Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                Modifier.fillMaxSize()
                     .padding(
                         top = if (!showMetrics) 12.dp else if (compact) 48.dp else 64.dp,
-                        bottom = if (compact) 96.dp else 136.dp,
+                        bottom = if (compact) 108.dp else 144.dp,
                         start = 20.dp,
                         end = if (compact && localVisible) 108.dp else 20.dp,
                     ),
@@ -208,7 +210,7 @@ fun CallOverlay(
         // 本地视频小窗
         if (!finished && !group && !state.sharing && state.cameraEnabled && localTrack != null && localEgl != null) {
             Box(
-                Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = if (compact) 44.dp else 62.dp, end = 14.dp)
+                Modifier.align(Alignment.TopEnd).padding(top = if (compact) 44.dp else 62.dp, end = 14.dp)
                     .size(width = if (compact) 80.dp else 108.dp, height = if (compact) 96.dp else 148.dp)
                     .clip(RoundedCornerShape(22.dp))
                     .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(22.dp)),
@@ -224,7 +226,7 @@ fun CallOverlay(
 
         if (showMetrics) {
             Row(
-                Modifier.align(Alignment.TopCenter).statusBarsPadding()
+                Modifier.align(Alignment.TopCenter)
                     .padding(horizontal = 12.dp, vertical = if (compact) 4.dp else 12.dp)
                     .clip(RoundedCornerShape(18.dp)).background(Color(0xD90B191D))
                     .padding(horizontal = 13.dp, vertical = 8.dp),
@@ -257,8 +259,9 @@ fun CallOverlay(
 
         // 底部控制
         Row(
-            Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
-                .padding(horizontal = 14.dp, vertical = if (compact) 4.dp else 14.dp)
+            Modifier.align(Alignment.BottomCenter)
+                .padding(horizontal = 14.dp)
+                .padding(bottom = if (compact) 8.dp else 16.dp)
                 .widthIn(max = if (finished) 142.dp else if (state.kind == "video") 380.dp else 276.dp)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(32.dp))
@@ -269,6 +272,7 @@ fun CallOverlay(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (!finished) CallControlButton(
+                compact = compact,
                 control = Control.Microphone,
                 label = if (state.micEnabled) "静音" else "取消静音",
                 active = state.micEnabled,
@@ -277,6 +281,7 @@ fun CallOverlay(
             if (!finished && state.kind == "video") {
                 if (state.phase == CallPhase.CONNECTED) {
                     CallControlButton(
+                        compact = compact,
                         control = if (state.sharing) Control.Stop else Control.Screen,
                         label = if (state.sharing) "停止共享" else if (state.sharePending) "准备中" else "共享屏幕",
                         active = true,
@@ -285,6 +290,7 @@ fun CallOverlay(
                     )
                 }
                 if (!state.sharing && !state.sharePending) CallControlButton(
+                    compact = compact,
                     control = Control.Camera,
                     label = if (state.cameraEnabled) "暂停视频" else "恢复视频",
                     active = state.cameraEnabled,
@@ -292,6 +298,7 @@ fun CallOverlay(
                 )
             }
             CallControlButton(
+                compact = compact,
                 control = Control.Hangup,
                 label = if (finished) "关闭" else "挂断",
                 active = false,
@@ -406,7 +413,8 @@ internal fun ParticipantCaption(name: String, memberId: String, focused: Boolean
 private enum class Control { Microphone, Camera, Screen, Stop, Hangup }
 
 @Composable
-private fun CallControlButton(
+private fun RowScope.CallControlButton(
+    compact: Boolean,
     control: Control,
     label: String,
     active: Boolean,
@@ -414,7 +422,6 @@ private fun CallControlButton(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    val compact = LocalConfiguration.current.screenHeightDp < 480
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scaleFeedback = animateFloatAsState(
@@ -434,7 +441,7 @@ private fun CallControlButton(
         tween(170), label = "通话图标颜色",
     )
     Column(
-        modifier = Modifier.widthIn(min = 68.dp, max = 92.dp).clip(RoundedCornerShape(22.dp))
+        modifier = Modifier.weight(1f).clip(RoundedCornerShape(22.dp))
             .graphicsLayer { alpha = if (enabled) 1f else 0.62f }
             .semantics { contentDescription = label }
             .clickable(interactionSource = source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick),
@@ -485,7 +492,7 @@ private fun CallControlButton(
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text(label, color = Color.White.copy(alpha = 0.9f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, color = Color.White.copy(alpha = 0.9f), fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
