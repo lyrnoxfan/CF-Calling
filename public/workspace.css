@@ -974,3 +974,22 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
 }
 #mediaFeedback{min-height:min(160px,40dvh)}
 #retryMedia{min-height:44px}
+
+/* Keep the destination and audience visible while reviewing a long message. */
+#forwardPreview{
+ display:block;margin:14px 0 0;max-height:min(22dvh,164px);padding:12px 14px;border:0;border-radius:16px;
+ color:var(--ink);background:var(--other);font-size:14px;line-height:1.6;
+ text-wrap:wrap;overscroll-behavior:contain;scrollbar-width:thin
+}
+#forwardRoom{
+ min-width:0;margin:0;min-height:46px;padding:10px 12px;font-size:15px;border-radius:15px;
+ text-overflow:ellipsis
+}
+#forwardHint{font-size:13px;text-wrap:wrap;overflow-wrap:anywhere}
+#forwardHint[data-public=true]{color:var(--danger);font-weight:550}
+@media(max-height:480px){
+ #forwardDialog{padding:12px 18px}
+ #forwardDialog .room-dialog-heading{gap:9px}
+ #forwardDialog .dialog-actions{margin-top:10px}
+ #forwardPreview{margin-top:9px;max-height:clamp(40px,calc(100dvh - 276px),84px);padding-block:8px}
+}

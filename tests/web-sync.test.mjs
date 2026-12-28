@@ -1626,3 +1626,47 @@ test('keeping a voice draft after group access expires returns to the password p
   assert.ok(await page.isEnabled('#sendRecord'));
   await page.click('#cancelRecord');await page.evaluate(()=>testAudio.close());
 });
+
+test('forwarding among multiple conversations requires a choice and explains public visibility',async t=>{
+  const gate=Promise.withResolvers(),started=Promise.withResolvers(),sends=[];
+  const {page}=await fixture(t,async(path,route)=>{
+    if(path.endsWith('/2222222222/history')){
+      await route.fulfill({json:{messages:[message('long','集合时间改到周六早上九点。'.repeat(50))],next:null}});
+      return true
+    }
+    if(!path.endsWith('/send'))return false;
+    sends.push(path);started.resolve();await gate.promise;
+    await route.fulfill({json:{}});return true
+  });
+  await page.getByText('历史-lobby').waitFor();
+  await joinPrivate(page);
+  await page.click('#moreToggle');await page.click('#joinRoomMore');
+  await page.fill('#joinRoomCode','2222222222');await page.fill('#joinRoomPassword','password');
+  await page.click('#joinRoomForm button[type=submit]');
+  await page.locator('[data-id="long"]').waitFor();
+  await page.locator('.bubble').click({button:'right'});await page.click('#forwardMessage');
+  assert.equal(await page.inputValue('#forwardRoom'),'');
+  assert.ok(await page.isDisabled('#confirmForward'));
+  await page.selectOption('#forwardRoom','1234567890');
+  assert.match(await page.textContent('#forwardHint'),/房号 1234567890/);
+  await page.selectOption('#forwardRoom','lobby');
+  assert.match(await page.textContent('#forwardHint'),/所有访客可见/);
+  assert.equal(await page.textContent('#confirmForward'),'公开转发');
+  for(const viewport of [{width:320,height:640},{width:724,height:350},{width:1220,height:800}]){
+    await page.setViewportSize(viewport);
+    assert.ok(await page.locator('#forwardDialog').evaluate(dialog=>{
+      const preview=dialog.querySelector('#forwardPreview');
+      return preview.scrollHeight>preview.clientHeight&&dialog.scrollHeight<=dialog.clientHeight&&
+        dialog.scrollWidth<=dialog.clientWidth&&dialog.querySelector('#confirmForward').getBoundingClientRect().bottom<=innerHeight
+    }),JSON.stringify(viewport));
+  }
+  assert.deepEqual(sends,[]);
+  try{
+    await page.click('#confirmForward');await started.promise;
+    assert.ok(await page.isDisabled('#forwardRoom'));
+    assert.ok(await page.isDisabled('#confirmForward'));
+    assert.equal(await page.textContent('#forwardError'),'');
+    assert.deepEqual(sends,['/api/r/lobby/send']);
+  }finally{gate.resolve()}
+  await page.locator('#forwardDialog').waitFor({state:'hidden'});
+});

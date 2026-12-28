@@ -1079,6 +1079,19 @@ function clearReply(){replying=restoringReply=null;$('replyName').textContent=$(
 function closeMessageMenu(){const anchor=menuAnchor;$('messageMenu').hidden=true;menuMessage=null;menuAnchor=null;return anchor}
 function openMessageMenu(m,anchor){menuMessage=m;menuAnchor=anchor;const menu=$('messageMenu');$('forwardMessage').hidden=$('copyMessage').hidden=m.kind!=='text';$('deleteMessage').hidden=!m.mine;menu.hidden=false;const r=anchor.getBoundingClientRect(),w=menu.offsetWidth,h=menu.offsetHeight;menu.style.left=Math.max(10,Math.min(innerWidth-w-10,r.left))+'px';menu.style.top=Math.max(10,Math.min(innerHeight-h-10,r.bottom+7))+'px';menu.querySelector('button:not([hidden])').focus()}
 let forwarding=null;
+$('forwardIcon').append($('forwardMessage').querySelector('svg').cloneNode(true));
+function forwardTarget(){
+  const target=$('forwardRoom'),rid=target.value;
+  const hint=$('forwardHint');
+  hint.dataset.public=String(rid==='lobby');
+  hint.textContent=!target.length?'请先访问另一个会话，再回来转发':
+    !rid?'请选择本页访问过的会话。':rid==='lobby'?'将以你的身份发送，所有访客可见。':
+    directRooms.has(rid)?'将以你的身份发送到双人私聊。':'将以你的身份发送到群聊，房号 '+rid+'。';
+  $('confirmForward').textContent=rid==='lobby'?'公开转发':'确认转发';
+  $('confirmForward').disabled=!rid||target.disabled;
+  $('forwardError').textContent=''
+}
+$('forwardRoom').onchange=forwardTarget;
 $('forwardMessage').onclick=()=>{
   const target=$('forwardRoom');
   target.replaceChildren();
@@ -1089,18 +1102,31 @@ $('forwardMessage').onclick=()=>{
   forwarding={id:menuMessage.id,text:menuMessage.text,keys:new Map()};
   closeMessageMenu();
   $('forwardPreview').textContent=forwarding.text;
-  $('forwardError').textContent=target.length?'':'请先访问另一个会话，再回来转发';
-  $('confirmForward').disabled=target.disabled=!target.length;
+  if(target.length>1){
+    const choose=new Option('选择接收会话','');
+    choose.disabled=true;target.prepend(choose);target.value=''
+  }
+  target.disabled=!target.length;
+  $('forwardForm').setAttribute('aria-busy','false');
+  $('cancelForward').textContent='取消';
+  forwardTarget();
   $('forwardDialog').showModal();
 };
 $('cancelForward').onclick=()=>$('forwardDialog').close();
-$('forwardDialog').onclose=()=>{forwarding=null;$('forwardPreview').textContent=''};
+$('forwardDialog').onclose=()=>{
+  if($('forwardDialog').open)return;
+  forwarding=null;$('forwardPreview').textContent='';
+  $('forwardRoom').replaceChildren();$('forwardHint').textContent='';$('forwardError').textContent=''
+};
 $('forwardForm').onsubmit=async ev=>{
   ev.preventDefault();
   const task=forwarding,rid=$('forwardRoom').value;
   if(!task||!visited.has(rid)||rid===room||$('confirmForward').disabled)return;
   $('confirmForward').disabled=$('forwardRoom').disabled=true;
-  $('forwardError').textContent='正在转发…';
+  $('forwardError').textContent='';
+  $('forwardForm').setAttribute('aria-busy','true');
+  $('confirmForward').textContent='正在转发…';
+  $('cancelForward').textContent='关闭';
   if(!task.keys.has(rid))task.keys.set(rid,crypto.randomUUID());
   try{
     await postText(rid,task.text,task.keys.get(rid));
@@ -1110,6 +1136,9 @@ $('forwardForm').onsubmit=async ev=>{
     if(task!==forwarding)return;
     $('forwardError').textContent=e.message;
     $('confirmForward').disabled=$('forwardRoom').disabled=false;
+    $('forwardForm').setAttribute('aria-busy','false');
+    $('confirmForward').textContent='重试转发';
+    $('cancelForward').textContent='取消'
   }
 };
 $('copyMessage').onclick=async()=>{const text=menuMessage?.text||'';try{await navigator.clipboard.writeText(text);notice('消息已复制')}catch{notice('复制失败，请选择消息文字后复制')}closeMessageMenu()};
