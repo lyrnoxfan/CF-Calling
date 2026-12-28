@@ -786,6 +786,11 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
 .record-summary{font-size:13px;font-weight:550;white-space:nowrap}
 .record-indicator{background:var(--danger);width:9px;height:9px;box-shadow:0 0 0 4px color-mix(in srgb,var(--danger) 11%,transparent);margin:0 4px}
 #recorder[data-phase=preview] .record-indicator{display:none}
+#recorder[data-phase=permission] .record-indicator{
+ width:15px;height:15px;background:transparent;border:2px solid var(--line);border-top-color:var(--green);
+ box-shadow:none;border-radius:50%
+}
+#recorder[data-phase=permission] #cancelRecord{min-height:44px;background:var(--soft);color:var(--green)}
 #recordTime{font-size:14px;color:var(--green)}
 #recordPreview{flex:1;min-width:0;max-width:390px}
 #recorder #stopRecord{background:color-mix(in srgb,var(--danger) 10%,transparent);color:var(--danger)}
@@ -811,6 +816,7 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
 }
 @media(prefers-reduced-motion:no-preference){
  #uploadProgress::-webkit-progress-value{transition:width .16s linear}
+ #recorder[data-phase=permission] .record-indicator{animation:preview-spin 1s linear infinite}
  #recorder[data-phase=recording] .record-indicator{animation:record-pulse 1.4s ease-in-out infinite}
  .pending.is-failed .pending-actions{animation:surface-enter .2s var(--ease-out)}
 }

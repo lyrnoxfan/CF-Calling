@@ -2319,3 +2319,61 @@ test('a slow call snapshot survives the next poll while a stalled body times out
     return reads[2].signal.aborted&&reads[3].signal.aborted&&!slowCall.call
   }));
 });
+
+test('a pending mic grant can be cancelled without interrupting a newer recording',async t=>{
+  const {page}=await fixture(t);
+  await page.evaluate(()=>{
+    navigator.mediaDevices.getUserMedia=()=>new Promise(resolve=>{
+      window.grantOld=()=>resolve({getTracks:()=>[{stop(){window.oldStopped=true}}]})
+    });
+  });
+  await page.click('#record');
+  await page.getByText('等待麦克风授权').waitFor();
+  assert.ok(!await page.isVisible('#stopRecord')&&!await page.isVisible('#recordTime'));
+  for(const [width,height] of [[320,640],[640,320],[1220,760]]){
+    await resizeViewport(page,{width,height});
+    assert.ok(await page.locator('#cancelRecord').evaluate(button=>{
+      const rect=button.getBoundingClientRect();
+      return rect.width>=44&&rect.height>=44&&rect.right<=innerWidth&&rect.bottom<=innerHeight&&
+        button.contains(document.elementFromPoint(rect.x+20,rect.y+20))
+    }));
+  }
+  await page.click('#cancelRecord');
+  assert.ok(await page.isEnabled('#record')&&!await page.isVisible('#recorder'));
+  await beginRecording(page);
+  await page.evaluate(()=>grantOld());
+  await page.waitForFunction(()=>window.oldStopped);
+  assert.equal(await page.textContent('#recordLabel'),'正在录音');
+  assert.ok(await page.isVisible('#recordTime')&&await page.isVisible('#stopRecord'));
+  await page.click('#cancelRecord');await page.evaluate(()=>testAudio.close())
+});
+
+test('recording stops a playing voice note and preview playback stays exclusive',async t=>{
+  const {page}=await fixture(t,async(path,route)=>{
+    if(path.endsWith('/history')){
+      const voice={...message('note',null),kind:'audio',duration:8,size:64044};
+      await route.fulfill({json:{messages:[voice],next:null}})
+    }else if(path.endsWith('/download/note'))await route.fulfill({json:{url:'/api/note.wav'}});
+    else if(path==='/api/note.wav')await route.fulfill({contentType:'audio/wav',body:silentVoice()});
+    else return false;
+    return true
+  });
+  const audio=page.locator('.audio-card audio'),toggle=page.locator('.voice-toggle');
+  await toggle.click();
+  await page.getByRole('button',{name:'暂停语音'}).waitFor();
+  await beginRecording(page);
+  await toggle.click();
+  await page.getByText('请先结束录音，再播放语音').waitFor();
+  assert.ok(await audio.evaluate(el=>el.paused));
+  await page.waitForFunction(()=>window.hasAudio);
+  await page.click('#stopRecord');
+  const preview=page.locator('#recordPreview');
+  await preview.waitFor();
+  await toggle.click();
+  await page.getByRole('button',{name:'暂停语音'}).waitFor();
+  await preview.evaluate(el=>el.play());
+  assert.ok(await audio.evaluate(el=>el.paused));
+  await toggle.click();
+  assert.ok(await preview.evaluate(el=>el.paused));
+  await page.click('#cancelRecord');await page.evaluate(()=>testAudio.close());
+});

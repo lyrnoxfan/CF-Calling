@@ -263,6 +263,8 @@ function voicePlayer(audio,m,feedback){
   toggle.onclick=async()=>{
     if(menuMessage?.id===m.id)return;
     if(!audio.paused){audio.pause();return}
+    if(rec){notice('请先结束录音，再播放语音');return}
+    $('recordPreview').pause();
     select();
     try{await audio.play()}
     catch(error){
@@ -1193,14 +1195,16 @@ async function upload(file,kind='file',duration=null){
   await run()
 }
 $('file').onchange=()=>{const f=$('file').files[0];if(f)upload(f);$('file').value=''};
-function showRecorder(preview,seconds=0){
+function showRecorder(phase,seconds=0){
+  const preview=phase==='preview',waiting=phase==='permission';
   const total=Math.max(0,Math.floor(seconds));
   $('recordTime').textContent=String(Math.floor(total/60)).padStart(2,'0')+':'+String(total%60).padStart(2,'0');
-  $('recorder').dataset.phase=preview?'preview':'recording';
-  $('recordLabel').textContent=preview?'试听语音':'正在录音';
+  $('recorder').dataset.phase=phase;
+  $('recordTime').hidden=waiting;
+  $('recordLabel').textContent=waiting?'等待麦克风授权':preview?'试听语音':'正在录音';
   $('recorder').hidden=false;
   $('recordPreview').hidden=$('sendRecord').hidden=!preview;
-  $('stopRecord').hidden=preview;
+  $('stopRecord').hidden=phase!=='recording';
   if(preview)updateVoiceSend()
 }
 function cancelRecording(){
@@ -1223,13 +1227,43 @@ $('record').onclick=async()=>{
   if(call.busy||call.joined){notice('通话期间无法录制语音消息');return}
   if(microphoneRequest||rec||recordBlob){notice('请先发送或取消当前录音');return}
   const request=microphoneRequest=Symbol();$('record').disabled=true;
+  showRecorder('permission');
   try{
     if(!navigator.mediaDevices||!window.MediaRecorder)throw new Error('此浏览器不支持录音，请使用 HTTPS 下的现代浏览器');
     const stream=await navigator.mediaDevices.getUserMedia({audio:true});
     // A permission dialog can outlive the room or page that requested it.
     if(request!==microphoneRequest){stream.getTracks().forEach(t=>t.stop());return}
+    stopVoice();
     recStream=stream;
-    const mime=['audio/webm;codecs=opus','audio/ogg;codecs=opus','audio/mp4'].find(m=>MediaRecorder.isTypeSupported(m));rec=new MediaRecorder(recStream,mime?{mimeType:mime}:undefined);chunks=[];let total=0;rec.ondataavailable=e=>{if(e.data.size){chunks.push(e.data);total+=e.data.size;if(total>10*1024**2){notice('录音已达到 10 MB 限制');cancelRecording()}}};rec.onerror=()=>{notice('录音设备发生错误');cancelRecording()};rec.onstop=()=>{const duration=(Date.now()-recordStarted)/1000;recordBlob=new Blob(chunks,{type:rec.mimeType});recordBlob.duration=duration;recStream.getTracks().forEach(t=>t.stop());clearInterval(recordTimer);$('recordPreview').src=URL.createObjectURL(recordBlob);showRecorder(true,duration);rec=null};recordStarted=Date.now();rec.start(500);showRecorder(false);recordTimer=setInterval(()=>{const t=Math.floor((Date.now()-recordStarted)/1000);$('recordTime').textContent=String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0');if(t>=7200)rec?.stop()},500)
+    const mime=['audio/webm;codecs=opus','audio/ogg;codecs=opus','audio/mp4'].find(m=>MediaRecorder.isTypeSupported(m));
+    rec=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);
+    chunks=[];
+    let total=0;
+    rec.ondataavailable=e=>{
+      if(!e.data.size)return;
+      chunks.push(e.data);
+      total+=e.data.size;
+      if(total>10*1024**2){notice('录音已达到 10 MB 限制');cancelRecording()}
+    };
+    rec.onerror=()=>{notice('录音设备发生错误');cancelRecording()};
+    rec.onstop=()=>{
+      const duration=(Date.now()-recordStarted)/1000;
+      recordBlob=new Blob(chunks,{type:rec.mimeType});
+      recordBlob.duration=duration;
+      stream.getTracks().forEach(t=>t.stop());
+      recStream=null;rec=null;chunks=[];
+      clearInterval(recordTimer);
+      $('recordPreview').src=URL.createObjectURL(recordBlob);
+      showRecorder('preview',duration)
+    };
+    recordStarted=Date.now();
+    rec.start(500);
+    showRecorder('recording');
+    recordTimer=setInterval(()=>{
+      const t=Math.floor((Date.now()-recordStarted)/1000);
+      $('recordTime').textContent=String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0');
+      if(t>=7200&&rec?.state==='recording')rec.stop()
+    },500)
   }catch(e){
     if(request!==microphoneRequest)return;
     notice(e.name==='NotAllowedError'?'麦克风权限被拒绝，文字聊天仍可使用':e.message);cancelRecording()
@@ -1238,7 +1272,11 @@ $('record').onclick=async()=>{
   }
 };
 $('stopRecord').onclick=()=>rec?.state==='recording'&&rec.stop();
-$('cancelRecord').onclick=cancelRecording;
+$('cancelRecord').onclick=()=>{
+  cancelRecording();
+  $('record').focus({preventScroll:true})
+};
+$('recordPreview').onplay=event=>{if(!event.target.paused)stopVoice()};
 $('sendRecord').onclick=()=>{
   if(!recordBlob)return;
   const extension=recordBlob.type.includes('mp4')?'m4a':recordBlob.type.includes('ogg')?'ogg':'webm';
