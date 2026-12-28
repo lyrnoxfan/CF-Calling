@@ -115,8 +115,9 @@ fun ChatAvatar(
     palette: ChatPalette,
     modifier: Modifier = Modifier,
     contentDescription: String? = null,
+    authorId: String = "",
 ) {
-    val fill = chatAuthorColor(name, palette.isDark)
+    val fill = chatAuthorColor(authorId.ifBlank { name }, palette.isDark)
     val onFill = chatOnAvatarColor(fill, palette)
     val semanticsModifier = if (contentDescription != null) {
         Modifier.semantics { this.contentDescription = contentDescription }

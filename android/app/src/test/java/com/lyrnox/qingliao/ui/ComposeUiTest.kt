@@ -147,6 +147,29 @@ class ComposeUiTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun narrowBubbleTruncatesOnlyTheNameAndReservesTheShortSenderId() {
+        val name = "同名的朋友".repeat(6)
+        var id by mutableStateOf("12345678-extra")
+        composeRule.setContent {
+            QingliaoTheme(darkTheme = false) {
+                ChatMessageBubble(
+                    message = ChatUiMessage(id = "msg", nickname = name, authorId = id, text = "早安"),
+                    position = BubblePosition.SINGLE, showAuthor = true, showAvatar = true,
+                    palette = rememberChatPalette(), maxBubbleWidth = 176.dp,
+                    onLongPress = {}, onOpenMedia = {}, onRetrySend = {}, onOpenLink = {},
+                )
+            }
+        }
+        val nick = composeRule.onNodeWithText(name).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val code = composeRule.onNodeWithText("#12345678").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(nick.right <= code.left)
+        composeRule.runOnIdle { id = "" }
+        composeRule.onNodeWithText("#12345678").assertDoesNotExist()
+        composeRule.onNodeWithText(name).assertIsDisplayed()
+    }
+
+    @Test
     fun videoPlaceholderChangesStateAndKeepsBubbleActions() {
         var opened = 0
         var actions = 0

@@ -52,7 +52,7 @@ const val CHAT_GROUP_WINDOW_MS: Long = 5 * 60 * 1000L
  *
  * - 日期分隔：按本地时区自然日切换，标签为“今天 / 昨天 / M月d日 / yyyy年M月d日”。
  * - 未读分隔：插在 [unreadDividerMessageId] 对应消息之前（仅当该消息不是第一条）。
- * - 分组：同一作者、同一自然日、间隔 ≤ 5 分钟且非系统/已删除消息归为一组；
+ * - 分组：同一作者在改名前、同一自然日、间隔 ≤ 5 分钟且非系统/已删除消息归为一组，未读线另起一组。
  *   组内首条显示作者名（仅对方），组内末条显示头像（仅对方）。
  */
 fun buildChatListEntries(
@@ -66,8 +66,14 @@ fun buildChatListEntries(
     val dates = messages.map { localDate(it.createdAt, zone) }
     val groupable = messages.map { it.kind != "system" && !it.deleted }
 
-    fun authorKey(m: ChatUiMessage): String =
-        if (m.mine) "me" else "u:" + m.authorId.ifBlank { m.nickname }
+    val unreadIndex = if (unreadDividerMessageId == null) -1 else messages.indexOfFirst {
+        it.id == unreadDividerMessageId
+    }
+
+    fun sameSender(a: ChatUiMessage, b: ChatUiMessage): Boolean {
+        if (a.mine || b.mine) return a.mine && b.mine
+        return a.authorId.isNotBlank() && a.authorId == b.authorId && a.nickname == b.nickname
+    }
 
     // 分组窗口从组首条起算（Telegram 语义）：组首与后续消息间隔 ≤ 5 分钟才归为同组。
     val groupIds = IntArray(messages.size)
@@ -76,8 +82,7 @@ fun buildChatListEntries(
     for (i in messages.indices) {
         val joins = i > 0 &&
             groupable[i] && groupable[groupStartIdx] &&
-            messages[i].mine == messages[groupStartIdx].mine &&
-            authorKey(messages[i]) == authorKey(messages[groupStartIdx]) &&
+            i != unreadIndex && sameSender(messages[i], messages[groupStartIdx]) &&
             dates[i] == dates[groupStartIdx] &&
             abs(messages[i].createdAt - messages[groupStartIdx].createdAt) <= CHAT_GROUP_WINDOW_MS
         if (!joins) {
@@ -88,7 +93,6 @@ fun buildChatListEntries(
     }
 
     val result = ArrayList<ChatListEntry>(messages.size + 4)
-    var dividerInserted = false
     var lastDate: LocalDate? = null
 
     messages.forEachIndexed { index, message ->
@@ -101,11 +105,8 @@ fun buildChatListEntries(
             )
             lastDate = date
         }
-        if (!dividerInserted && unreadDividerMessageId != null &&
-            message.id == unreadDividerMessageId && index > 0
-        ) {
+        if (index > 0 && index == unreadIndex) {
             result += ChatListEntry.Unread(unreadDividerCount)
-            dividerInserted = true
         }
         val joinPrev = index > 0 && groupIds[index] == groupIds[index - 1]
         val joinNext = index < messages.lastIndex && groupIds[index] == groupIds[index + 1]

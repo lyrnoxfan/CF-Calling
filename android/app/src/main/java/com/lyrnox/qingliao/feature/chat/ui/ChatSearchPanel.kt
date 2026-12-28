@@ -207,7 +207,7 @@ private fun ChatSearchResultRow(
             .padding(horizontal = 13.dp, vertical = 14.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        ChatAvatar(name = displayName, size = 39.dp, palette = palette)
+        ChatAvatar(name = displayName, size = 39.dp, palette = palette, authorId = hit.authorId)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

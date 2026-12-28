@@ -84,6 +84,27 @@ class ChatListBuilderTest {
     }
 
     @Test
+    fun groupHeadersRestartAtRenameAndUnreadBoundaryEvenForSameId() {
+        val original = ui("a", now, authorId = "friend", mine = false).copy(nickname = "小叶")
+        val renamed = original.copy(id = "b", nickname = "夏天")
+        val rows = buildChatListEntries(
+            listOf(original, renamed, renamed.copy(id = "c"), renamed.copy(id = "d")),
+            unreadDividerMessageId = "c",
+        ).filterIsInstance<ChatListEntry.Message>()
+        assertEquals(listOf(true, true, true, false), rows.map { it.showAuthor })
+        assertEquals(listOf(true, true, false, true), rows.map { it.showAvatar })
+        assertEquals(BubblePosition.FIRST, rows[2].position)
+    }
+
+    @Test
+    fun missingIdsNeverMergeNamesakes() {
+        val message = ui("a", now, authorId = "", mine = false).copy(nickname = "同学")
+        val rows = buildChatListEntries(listOf(message, message.copy(id = "b")))
+            .filterIsInstance<ChatListEntry.Message>()
+        assertTrue(rows.all { it.showAuthor && it.showAvatar })
+    }
+
+    @Test
     fun grouping_breaksOnDateBoundary_system_andDeleted() {
         val beforeMidnight = ts(2026, 12, 20, 23, 59)
         val afterMidnight = ts(2026, 12, 21, 0, 0)

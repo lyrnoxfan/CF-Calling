@@ -43,6 +43,7 @@ import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -124,7 +125,7 @@ fun ChatMessageBubble(
         if (!mine) {
             Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
                 if (showAvatar) {
-                    ChatAvatar(name = avatarName, size = 28.dp, palette = palette)
+                    ChatAvatar(name = avatarName, size = 28.dp, palette = palette, authorId = message.authorId)
                 }
             }
             Spacer(Modifier.width(8.dp))
@@ -134,15 +135,28 @@ fun ChatMessageBubble(
             modifier = Modifier.widthIn(max = maxBubbleWidth),
         ) {
             if (!mine && showAuthor && !message.deleted) {
-                Text(
-                    text = avatarName,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = chatAuthorColor(avatarName, palette.isDark),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 3.dp),
-                )
+                Row(
+                    Modifier.padding(start = 8.dp, end = 8.dp, bottom = 3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = avatarName,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = chatAuthorColor(message.authorId.ifBlank { avatarName }, palette.isDark),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (message.authorId.isNotBlank()) {
+                        Text(
+                            "#${message.authorId.take(8)}", color = palette.incomingMeta,
+                            fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 16.sp,
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
             Box {
                 Column(
