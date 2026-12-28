@@ -33,6 +33,13 @@ async function fixture(t,intercept=()=>false){
   return {page,sockets,requests};
 }
 
+async function resizeViewport(page,viewport){
+  await page.setViewportSize(viewport);
+  // Chromium can report the new dimensions before the app's resize handler runs.
+  await page.waitForFunction(height=>
+    document.documentElement.style.getPropertyValue('--app-height')===height+'px',viewport.height)
+}
+
 test('one initial history request; a late snapshot cannot restore a deleted live message',{timeout:20000},async t=>{
   const ready=Promise.withResolvers(),release=Promise.withResolvers();
   const {page,sockets,requests}=await fixture(t,async(path,route)=>{
@@ -653,7 +660,7 @@ test('group video keeps controls clear of the picture and the fallback fullscree
   await page.click('#peer-two .focus-video');
   await page.click('#callFullscreen');
   for(const viewport of [{width:720,height:340},{width:390,height:844},{width:1200,height:760}]){
-    await page.setViewportSize(viewport);
+    await resizeViewport(page,viewport);
     assert.ok(await page.evaluate(()=>{
       const panel=document.querySelector('#callPanel'),grid=document.querySelector('#videos');
       const box=selector=>panel.querySelector(selector).getBoundingClientRect();
@@ -684,7 +691,7 @@ test('eight video tiles scroll without shrinking their pictures under the contro
   const page=await groupVideo(t);
   await page.evaluate(()=>window.setPeers(['one','two','three','four','five','six','seven']));
   for(const viewport of [{width:320,height:640},{width:724,height:366}]){
-    await page.setViewportSize(viewport);
+    await resizeViewport(page,viewport);
     assert.ok(await page.evaluate(()=>{
       const grid=document.querySelector('#videos');
       const rect=s=>document.querySelector(s).getBoundingClientRect();
@@ -902,7 +909,7 @@ test('voice calls pair native playback with stable identities and keep a scrolla
   assert.match(await player.getAttribute('aria-label'),/#member01$/);
   assert.equal(await page.locator('#peer-member07 small').textContent(),'#member07');
   for(const [width,height] of [[320,640],[375,320],[510,320],[667,320],[1220,800]]){
-    await page.setViewportSize({width,height});
+    await resizeViewport(page,{width,height});
     await page.waitForFunction(()=>{
       const list=document.getElementById('videos');
       return list.clientHeight>=54&&list.scrollWidth<=list.clientWidth&&
@@ -1033,7 +1040,7 @@ test('incoming calls identify namesakes and lock both actions until decline sett
   });
   try{
     for(const [width,height] of [[320,640],[560,320],[667,320],[1220,800]]){
-      await page.setViewportSize({width,height});
+      await resizeViewport(page,{width,height});
       assert.ok(await page.locator('#callPanel').evaluate(panel=>{
         const buttons=[...panel.querySelectorAll('#acceptCall,#declineCall')];
         return panel.scrollWidth<=panel.clientWidth&&buttons.every(b=>{
@@ -1300,7 +1307,7 @@ test('screen sharing keeps stop, hangup and receiver retry distinct when folded 
   assert.ok(await page.isVisible('#callShare .share-stop'));
   assert.equal(await page.isVisible('#callShare .share-start'),false);
   for(const [width,height] of [[320,640],[390,844],[568,320],[724,350],[1220,800]]){
-    await page.setViewportSize({width,height});
+    await resizeViewport(page,{width,height});
     for(const folded of [false,true]){
       await page.evaluate(f=>groupCall.fold(f),folded);
       if(!folded)assert.equal(await page.isVisible('#videos'),false);
@@ -1466,7 +1473,7 @@ test('video captions keep namesake IDs visible beside focus controls on narrow a
   const codes=page.locator('#videos figcaption small');
   assert.deepEqual(await codes.allTextContents(),['#88888888','#12345678']);
   for(const viewport of [{width:320,height:640},{width:724,height:350},{width:1220,height:800}]){
-    await page.setViewportSize(viewport);
+    await resizeViewport(page,viewport);
     assert.ok(await codes.evaluateAll(items=>items.every(el=>{
       const box=el.getBoundingClientRect(),cap=el.parentElement,figure=cap.parentElement;
       const bounds=cap.getBoundingClientRect(),button=figure.querySelector('button').getBoundingClientRect();
@@ -1627,13 +1634,6 @@ test('keeping a voice draft after group access expires returns to the password p
   await page.click('#cancelRecord');await page.evaluate(()=>testAudio.close());
 });
 
-async function resizeDialogViewport(page,viewport){
-  await page.setViewportSize(viewport);
-  // Chromium can report the new dimensions before the app's resize handler runs.
-  await page.waitForFunction(height=>
-    document.documentElement.style.getPropertyValue('--app-height')===height+'px',viewport.height)
-}
-
 test('forwarding among multiple conversations requires a choice and explains public visibility',async t=>{
   const gate=Promise.withResolvers(),started=Promise.withResolvers(),sends=[];
   const {page}=await fixture(t,async(path,route)=>{
@@ -1660,7 +1660,7 @@ test('forwarding among multiple conversations requires a choice and explains pub
   assert.match(await page.textContent('#forwardHint'),/所有访客可见/);
   assert.equal(await page.textContent('#confirmForward'),'公开转发');
   for(const viewport of [{width:320,height:640},{width:724,height:350},{width:1220,height:800}]){
-    await resizeDialogViewport(page,viewport);
+    await resizeViewport(page,viewport);
     assert.ok(await page.locator('#forwardDialog').evaluate(dialog=>{
       const preview=dialog.querySelector('#forwardPreview');
       return preview.scrollHeight>preview.clientHeight&&dialog.scrollHeight<=dialog.clientHeight&&
@@ -1735,7 +1735,7 @@ test('search keeps the keyword editable and namesake IDs readable beside long da
   await input.click();await page.keyboard.type('test');await page.click('#searchSubmit');
   await page.locator('.search-result').first().waitFor();
   for(const viewport of [{width:320,height:640},{width:640,height:320},{width:1280,height:800}]){
-    await resizeDialogViewport(page,viewport);
+    await resizeViewport(page,viewport);
     await page.waitForFunction(()=>{
       const dialog=document.getElementById('searchDialog'),list=document.getElementById('searchResults');
       return dialog.scrollHeight<=dialog.clientHeight+1&&list.scrollHeight>list.clientHeight
@@ -1755,7 +1755,7 @@ test('landscape dialing keeps the close button in reach and follows the focused 
   const {page,sockets,requests}=await fixture(t);
   const members=Array.from({length:14},(_,i)=>({id:'1234567'+i,nickname:'同名成员'.repeat(6)}));
   const presence=members=>sockets[0].send(JSON.stringify({type:'presence',members,count:members.length,livePeers:[]}));
-  await resizeDialogViewport(page,{width:640,height:320});
+  await resizeViewport(page,{width:640,height:320});
   presence(members);
   await page.click('#videoCall');
   const list=page.locator('#dialPeople'),cancel=page.locator('#cancelDial');
@@ -1854,7 +1854,7 @@ test('an outgoing dial can be cancelled before the server returns its call id',a
     await page.click('#videoCall');
     assert.ok(!await page.isVisible('#dialDialog'));
     for(const viewport of [{width:320,height:640},{width:640,height:320},{width:1280,height:800}]){
-      await resizeDialogViewport(page,viewport);
+      await resizeViewport(page,viewport);
       const box=await cancel.boundingBox();
       assert.ok(box.height>=44&&box.x+box.width<=viewport.width&&box.y+box.height<=viewport.height)
     }
