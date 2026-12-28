@@ -225,6 +225,24 @@ class ComposeUiTest {
     }
 
     @Test
+    @Config(qualifiers = "w320dp-h600dp")
+    fun pendingCallShowsTheSelectedIdAndCanBeStoppedBeforeJoining() {
+        var stopped = false
+        composeRule.setContent {
+            QingliaoTheme(darkTheme = true) {
+                CallOverlay(
+                    CallUiState(phase = CallPhase.CONNECTING, peerId = "abcd1234-extra", status = "正在发起通话…"),
+                    "同名成员".repeat(8), null, null, {}, {}, { stopped = true },
+                )
+            }
+        }
+        composeRule.onNodeWithText("#abcd1234").assertIsDisplayed()
+        composeRule.onNodeWithText("正在发起通话…").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("挂断").assertIsDisplayed().performClick()
+        assertTrue(stopped)
+    }
+
+    @Test
     fun preparingScreenShareDisablesOnlyThePendingAction() {
         composeRule.setContent {
             QingliaoTheme(darkTheme = true) {

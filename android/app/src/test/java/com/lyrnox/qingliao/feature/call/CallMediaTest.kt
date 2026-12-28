@@ -8,6 +8,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CallMediaTest {
+    @Test fun targetedCallsWaitForTheSelectedPeer() {
+        assertEquals("等待对方加入", CallUiState(peerId = "person").waitingMessage)
+        assertEquals("等待其他成员加入", CallUiState().waitingMessage)
+    }
+
     @Test fun projectionPreservesAspectRatioAndAvoidsUpscaling() {
         assertEquals(720 to 1280, screenSize(1080, 1920))
         assertEquals(1280 to 720, screenSize(1920, 1080))

@@ -51,6 +51,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -151,15 +152,36 @@ fun CallOverlay(
                         fontWeight = FontWeight.SemiBold, maxLines = if (compact) 1 else 2,
                         overflow = TextOverflow.Ellipsis, textAlign = if (compact) TextAlign.Start else TextAlign.Center,
                     )
-                    Text(
-                        if (state.kind == "video") "视频通话" else "语音通话",
-                        color = Color(0xFF92DCCD), fontSize = 13.sp,
-                    )
-                    Text(
-                        message,
-                        color = if (state.error != null) Color(0xFFFFB4AB) else Color(0xFFCDDDE0),
-                        fontSize = 14.sp, textAlign = if (compact) TextAlign.Start else TextAlign.Center,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    ) {
+                        Text(
+                            if (state.kind == "video") "视频通话" else "语音通话",
+                            color = Color(0xFF92DCCD), fontSize = 13.sp,
+                        )
+                        state.peerId?.takeIf { it.isNotBlank() }?.let { id ->
+                            Text(
+                                "#${id.take(8)}", color = Color(0xFFDAF4F0),
+                                fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 16.sp,
+                                modifier = Modifier.background(Color(0xFF254749), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (state.phase == CallPhase.CONNECTING || state.phase == CallPhase.RINGING) {
+                            CircularProgressIndicator(Modifier.size(14.dp), color = Color(0xFF84E8CF), strokeWidth = 2.dp)
+                        }
+                        Text(
+                            message,
+                            color = if (state.error != null) Color(0xFFFFB4AB) else Color(0xFFCDDDE0),
+                            fontSize = 14.sp, textAlign = if (compact) TextAlign.Start else TextAlign.Center,
+                        )
+                    }
                 }
                 if (compact) {
                     Row(

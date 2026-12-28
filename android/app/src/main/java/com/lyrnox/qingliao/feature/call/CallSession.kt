@@ -53,6 +53,7 @@ data class CallUiState(
     val phase: CallPhase = CallPhase.IDLE,
     val kind: String = "audio",
     val callId: String = "",
+    val peerId: String? = null,
     val status: String = "",
     val error: String? = null,
     val micEnabled: Boolean = true,
@@ -69,6 +70,9 @@ data class CallUiState(
     val renewing: Boolean = false,
     val restoringSender: Boolean = false,
 )
+
+internal val CallUiState.waitingMessage: String
+    get() = if (peerId.isNullOrBlank()) "等待其他成员加入" else "等待对方加入"
 
 data class RemoteCallVideo(
     val memberId: String,
@@ -97,7 +101,10 @@ class CallSession(
     private val scope = CoroutineScope(lifetime + Dispatchers.Default)
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-    private val _state = MutableStateFlow(CallUiState(phase = CallPhase.CONNECTING, kind = kind, status = "正在连接…"))
+    private val _state = MutableStateFlow(CallUiState(
+        phase = CallPhase.CONNECTING, kind = kind, peerId = targetId,
+        status = if (callIdOrNull.isNullOrBlank()) "正在发起通话…" else "正在确认通话…",
+    ))
     val state: StateFlow<CallUiState> = _state.asStateFlow()
     @Volatile var listener: Listener? = null
 
@@ -300,6 +307,9 @@ class CallSession(
             if (current == null || current.optString("id") != callIdOrNull) throw IllegalStateException("通话已结束")
             check(!current.optBoolean("joined")) { "此账号已在其他页面加入通话" }
             callId = callIdOrNull
+            if (current.optString("target") == selfId) {
+                _state.update { it.copy(peerId = current.optString("owner").takeIf(String::isNotBlank)) }
+            }
         }
         if (stopRequested.get()) return
         _state.update { if (stopRequested.get()) it else it.copy(callId = callId, phase = CallPhase.RINGING, status = "正在加入通话…") }
@@ -316,10 +326,12 @@ class CallSession(
         // Camera startup, ICE gathering and negotiation also consume the lease.
         runCatching { network.registerDefaultNetworkCallback(networkChanges) }
         scope.launch { heartbeatLoop() }
+        _state.update { if (stopRequested.get()) it else it.copy(status = "正在准备设备…") }
         prepareMedia()
+        _state.update { if (stopRequested.get()) it else it.copy(status = "正在连接媒体…") }
         publish()
         _state.update {
-            if (stopRequested.get()) it else it.copy(phase = CallPhase.CONNECTED, status = "等待其他成员加入")
+            if (stopRequested.get()) it else it.copy(phase = CallPhase.CONNECTED, status = it.waitingMessage)
         }
         scope.launch { pollLoop() }
     }
@@ -549,7 +561,7 @@ class CallSession(
                     receiverLostAt != null -> "正在恢复接收连接…"
                     ready.isNotEmpty() -> "已连接"
                     present.isNotEmpty() -> "等待对方的媒体就绪"
-                    else -> "等待其他成员加入"
+                    else -> state.value.waitingMessage
                 }
                 _state.update {
                     if (stopRequested.get()) it else it.copy(
