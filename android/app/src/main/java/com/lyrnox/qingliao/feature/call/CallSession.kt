@@ -281,27 +281,36 @@ class CallSession(
     }
 
     private suspend fun runSession() {
-        val current = api.callApi(roomId, "call-state", null, null).optJSONObject("call")
-        val call: JSONObject = if (callIdOrNull.isNullOrBlank()) {
+        val snapshot = withTimeoutOrNull(15_000L) { api.callApi(roomId, "call-state", null, null) }
+            ?: throw IllegalStateException("读取通话状态超时，请重试")
+        val current = snapshot.optJSONObject("call")
+        if (stopRequested.get()) return
+        if (callIdOrNull.isNullOrBlank()) {
             if (current != null && !current.isNull("id")) throw IllegalStateException("房间已有通话，请先接听或等待结束")
             val body = JSONObject().put("kind", kind)
             if (!targetId.isNullOrBlank()) body.put("target", targetId)
-            val started = api.callApi(roomId, "call-start", body, null).optJSONObject("call")
-                ?: throw IllegalStateException("无法发起通话")
-            started
+            awaitCallReservation(onTimeout = { failAndStop("发起通话超时，请重试") }) {
+                val call = api.callApi(roomId, "call-start", body, null).optJSONObject("call")
+                    ?: throw IllegalStateException("无法发起通话")
+                callId = call.getString("id")
+                owner = selfId.isNotBlank() && selfId == call.optString("owner")
+                check(!call.optBoolean("joined")) { "此账号已在其他页面加入通话" }
+            }
         } else {
             if (current == null || current.optString("id") != callIdOrNull) throw IllegalStateException("通话已结束")
-            current
+            check(!current.optBoolean("joined")) { "此账号已在其他页面加入通话" }
+            callId = callIdOrNull
         }
-        callId = call.optString("id")
-        owner = callIdOrNull.isNullOrBlank() && selfId.isNotEmpty() && selfId == call.optString("owner")
-        check(!call.optBoolean("joined")) { "此账号已在其他页面加入通话" }
         if (stopRequested.get()) return
         _state.update { if (stopRequested.get()) it else it.copy(callId = callId, phase = CallPhase.RINGING, status = "正在加入通话…") }
-        val join = api.callApi(roomId, "call-join", JSONObject().put("callId", callId), null)
-        val joinedCall = join.optJSONObject("call") ?: throw IllegalStateException("加入通话失败")
-        cap = joinedCall.optString("cap")
-        joined = true
+        val join = awaitCallReservation(onTimeout = { failAndStop("加入通话超时，请重试") }) {
+            val response = api.callApi(roomId, "call-join", JSONObject().put("callId", callId), null)
+            val call = response.optJSONObject("call") ?: throw IllegalStateException("加入通话失败")
+            check(call.optString("id") == callId && call.optString("cap").isNotBlank()) { "加入通话失败" }
+            cap = call.getString("cap")
+            joined = true
+            response
+        }
         if (stopRequested.get()) return
         iceServers = parseIceServers(join.optJSONArray("iceServers"))
         // Camera startup, ICE gathering and negotiation also consume the lease.

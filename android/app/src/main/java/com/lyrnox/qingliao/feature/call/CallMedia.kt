@@ -1,6 +1,38 @@
 package com.lyrnox.qingliao.feature.call
 
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * Start/join may reserve server state before the reply arrives. Store its ID or
+ * capability inside reserve so termination can release it after lifetime.join().
+ * Only these two requests survive hangup, never media setup or polling.
+ */
+internal suspend fun <T : Any> awaitCallReservation(
+    onTimeout: () -> Unit,
+    reserve: suspend () -> T,
+): T = coroutineScope {
+    val deadline = launch {
+        delay(20_000)
+        onTimeout()
+    }
+    try {
+        ensureActive()
+        val result = withContext(NonCancellable) {
+            withTimeoutOrNull(36_000L) { reserve() } ?: throw java.net.SocketTimeoutException("通话请求超时")
+        }
+        ensureActive()
+        result
+    } finally {
+        deadline.cancel()
+    }
+}
 
 /** Device commands can arrive on the UI thread before the WebRTC track exists. */
 internal class TrackControl {
