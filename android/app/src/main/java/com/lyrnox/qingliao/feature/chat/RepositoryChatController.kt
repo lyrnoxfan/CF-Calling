@@ -393,6 +393,7 @@ class RepositoryChatController(
                             ChatSearchHit(
                                 id = hit.id,
                                 nickname = hit.nickname,
+                                authorId = hit.authorId,
                                 kind = hit.kind,
                                 snippet = hit.snippet,
                                 filename = hit.filename,

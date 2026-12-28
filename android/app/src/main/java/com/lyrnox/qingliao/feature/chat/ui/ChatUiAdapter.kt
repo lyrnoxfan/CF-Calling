@@ -115,6 +115,7 @@ fun RuntimeChatUiState.toUiState(
             ChatSearchHitUi(
                 id = it.id,
                 nickname = it.nickname,
+                authorId = it.authorId,
                 kind = it.kind,
                 snippet = it.snippet,
                 filename = it.filename,

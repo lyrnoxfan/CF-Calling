@@ -220,27 +220,37 @@ private fun ChatSearchResultRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                Spacer(Modifier.width(8.dp))
-                val time = formatSearchTime(hit.createdAt)
-                if (time.isNotEmpty()) {
+                if (!hit.mine && hit.authorId.isNotBlank()) {
+                    Spacer(Modifier.width(8.dp))
                     Text(
-                        text = time,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.topBarMuted,
+                        text = "#" + hit.authorId.take(8),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
                     )
                 }
             }
-            if (mediaPrefix != null) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = mediaPrefix,
-                    modifier = Modifier.clip(RoundedCornerShape(7.dp)).background(palette.unreadPillBg)
-                        .padding(horizontal = 7.dp, vertical = 2.dp),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = palette.unreadPillText,
-                    maxLines = 1,
-                )
+            val time = formatSearchTime(hit.createdAt)
+            if (time.isNotEmpty() || mediaPrefix != null) {
+                Spacer(Modifier.height(3.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    if (mediaPrefix != null) {
+                        Text(
+                            text = mediaPrefix,
+                            modifier = Modifier.clip(RoundedCornerShape(7.dp)).background(palette.unreadPillBg)
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.unreadPillText,
+                            maxLines = 1,
+                        )
+                    }
+                    if (time.isNotEmpty()) {
+                        Text(time, style = MaterialTheme.typography.labelSmall, color = palette.topBarMuted)
+                    }
+                }
             }
             Spacer(Modifier.height(5.dp))
             Text(

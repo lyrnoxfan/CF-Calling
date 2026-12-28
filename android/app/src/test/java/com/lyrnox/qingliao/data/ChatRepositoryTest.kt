@@ -88,7 +88,8 @@ class ChatRepositoryTest {
             return sendMessageResult(roomId, text, clientId)
         }
         override suspend fun deleteMessage(roomId: String, messageId: String) = Unit
-        override suspend fun search(roomId: String, query: String): List<ApiSearchHit> = emptyList()
+        var searchHits = emptyList<ApiSearchHit>()
+        override suspend fun search(roomId: String, query: String): List<ApiSearchHit> = searchHits
         override suspend fun createUpload(roomId: String, request: UploadRequest): UploadTicket = createUploadResult(request)
         override suspend fun putUpload(url: String, file: File, mime: String, size: Long, onProgress: (Long) -> Unit) = putUploadBehavior()
         override suspend fun confirmUpload(roomId: String, uploadId: String): ApiMessage = error("unused")
@@ -169,6 +170,19 @@ class ChatRepositoryTest {
         withTimeout(timeoutMs) {
             while (!condition()) delay(20)
         }
+    }
+
+    @Test
+    fun searchKeepsAuthorIdsForNamesakesAndChecksCurrentIdentity() = runBlocking {
+        api.searchHits = listOf("sid-1", "sid-2").map { author ->
+            ApiSearchHit(
+                id = "message-$author", nickname = "小明", authorId = author, mine = false,
+                kind = "text", snippet = "见面", filename = "", created = 100L,
+            )
+        }
+        val results = repo().search("lobby", "见面").getOrThrow()
+        assertEquals(listOf("sid-1", "sid-2"), results.map { it.authorId })
+        assertEquals(listOf(true, false), results.map { it.mine })
     }
 
     @Test

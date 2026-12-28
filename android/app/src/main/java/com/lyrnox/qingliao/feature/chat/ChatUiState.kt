@@ -176,6 +176,7 @@ data class ChatSearchHit(
     val filename: String = "",
     val createdAt: Long = 0L,
     val mine: Boolean = false,
+    val authorId: String = "",
 )
 
 /** 聊天内搜索状态。 */

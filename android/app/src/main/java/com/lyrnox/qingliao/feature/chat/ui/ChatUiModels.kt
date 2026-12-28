@@ -111,6 +111,7 @@ data class ChatSearchHitUi(
     val filename: String = "",
     val createdAt: Long = 0L,
     val mine: Boolean = false,
+    val authorId: String = "",
 )
 
 /** 成员项。 */

@@ -1339,10 +1339,14 @@ private fun ChatSearchDialog(vm: MainViewModel, onJump: ((String) -> Unit)? = nu
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            m.nickname.ifBlank { "匿名" }, fontSize = 12.sp,
+                                            if (m.mine) "我" else m.nickname.ifBlank { "匿名" }, fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold, color = avatarColor(m.nickname),
                                             modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis
                                         )
+                                        if (!m.mine && m.authorId.isNotBlank()) {
+                                            Text("#" + m.authorId.take(8), fontSize = 12.sp, color = colors.primary)
+                                            Spacer(Modifier.width(8.dp))
+                                        }
                                         Text(timeText(m.created), fontSize = 11.sp, color = colors.onSurfaceVariant)
                                     }
                                     Spacer(Modifier.height(2.dp))

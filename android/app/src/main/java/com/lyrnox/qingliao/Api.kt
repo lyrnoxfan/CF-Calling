@@ -96,8 +96,10 @@ class QingliaoApi(context: Context) {
             ChatMessage(
                 id = hit.id,
                 nickname = hit.nickname,
+                authorId = hit.authorId,
                 kind = hit.kind,
                 text = hit.snippet,
+                filename = hit.filename,
                 created = hit.created,
                 mine = hit.mine,
             )

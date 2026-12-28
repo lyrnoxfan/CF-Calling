@@ -87,6 +87,7 @@ data class SearchResult(
     val filename: String,
     val created: Long,
     val mine: Boolean,
+    val authorId: String = "",
 )
 
 data class MediaRef(

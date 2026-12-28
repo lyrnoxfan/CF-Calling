@@ -155,6 +155,7 @@ class LegacyChatBackend(context: Context) : ChatBackend {
                 ChatSearchHit(
                     id = m.id,
                     nickname = m.nickname,
+                    authorId = m.authorId,
                     kind = m.kind,
                     snippet = m.text,
                     filename = m.filename,

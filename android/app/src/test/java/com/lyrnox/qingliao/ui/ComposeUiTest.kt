@@ -40,6 +40,11 @@ import com.lyrnox.qingliao.feature.call.CallUiState
 import com.lyrnox.qingliao.feature.call.CallPhase
 import com.lyrnox.qingliao.feature.chat.ui.ChatEmptyState
 import com.lyrnox.qingliao.feature.chat.ui.ChatInputBar
+import com.lyrnox.qingliao.feature.chat.ChatSearchHit
+import com.lyrnox.qingliao.feature.chat.ChatSearchState
+import com.lyrnox.qingliao.feature.chat.ChatUiState
+import com.lyrnox.qingliao.feature.chat.ui.ChatSearchPanel
+import com.lyrnox.qingliao.feature.chat.ui.toUiState
 import com.lyrnox.qingliao.feature.chat.ui.ChatPalette
 import com.lyrnox.qingliao.feature.chat.ui.chatPaletteFrom
 import com.lyrnox.qingliao.feature.home.ChatsPaneContent
@@ -74,6 +79,32 @@ class ComposeUiTest {
 
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun narrowSearchResultsDistinguishNamesakesAndOpenTheRightMessage() {
+        val hits = listOf("12345678-extra", "abcdef01-extra", "my-session").mapIndexed { index, author ->
+            ChatSearchHit(
+                id = "result-$index", authorId = author, nickname = "同名的朋友".repeat(5),
+                snippet = "见面时间", createdAt = 1606500000000L, mine = index == 2,
+            )
+        }
+        val state = ChatUiState(search = ChatSearchState(results = hits)).toUiState()
+        var opened = ""
+        composeRule.setContent {
+            QingliaoTheme(darkTheme = true) {
+                ChatSearchPanel(
+                    query = "见面", results = state.searchResults, searching = false, error = null,
+                    hasMore = false, loadingMore = false, palette = rememberChatPalette(),
+                    onRetry = {}, onLoadMore = {}, onOpen = { opened = it.id }, modifier = Modifier.width(280.dp),
+                )
+            }
+        }
+        composeRule.onNodeWithText("#12345678").assertIsDisplayed()
+        composeRule.onNodeWithText("我").assertIsDisplayed()
+        composeRule.onNodeWithText("#my-sessi").assertDoesNotExist()
+        composeRule.onNodeWithText("#abcdef01").assertIsDisplayed().performClick()
+        composeRule.runOnIdle { assertEquals("result-1", opened) }
+    }
 
     @Test
     fun videoPlaceholderChangesStateAndKeepsBubbleActions() {
