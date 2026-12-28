@@ -99,8 +99,12 @@ class ComposeUiTest {
             assertEquals(1, actions)
             assertEquals(0, opened)
         }
-        fallback.performClick()
-        composeRule.runOnIdle { assertEquals(1, opened) }
+        // Exercise both actions on the same merged bubble, independent of touch coordinates.
+        fallback.performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.runOnIdle {
+            assertEquals(1, opened)
+            assertEquals(1, actions)
+        }
     }
 
     @Test
