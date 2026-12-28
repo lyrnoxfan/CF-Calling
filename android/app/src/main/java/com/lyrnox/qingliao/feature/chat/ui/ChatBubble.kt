@@ -163,7 +163,11 @@ fun ChatMessageBubble(
                         )
                         .padding(
                             horizontal = if (hasMedia) 5.dp else 12.dp,
-                            vertical = if (hasMedia) 5.dp else 8.dp,
+                            vertical = when {
+                                hasMedia && message.kind == "audio" && !message.isOutbox -> 2.dp
+                                hasMedia -> 5.dp
+                                else -> 8.dp
+                            },
                         ),
                 ) {
                     when {

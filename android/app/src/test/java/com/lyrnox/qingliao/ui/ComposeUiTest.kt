@@ -36,6 +36,9 @@ import com.lyrnox.qingliao.core.ui.QingliaoTheme
 import com.lyrnox.qingliao.feature.auth.AuthEvent
 import com.lyrnox.qingliao.feature.auth.AuthScreen
 import com.lyrnox.qingliao.feature.auth.AuthUiState
+import com.lyrnox.qingliao.feature.media.VoiceControls
+import com.lyrnox.qingliao.feature.media.VoicePlaybackState
+import com.lyrnox.qingliao.feature.media.VoiceStatus
 import com.lyrnox.qingliao.feature.call.CallHistoryFeedback
 import com.lyrnox.qingliao.feature.call.CallOverlay
 import com.lyrnox.qingliao.feature.call.IncomingCallDialog
@@ -83,6 +86,39 @@ class ComposeUiTest {
 
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun compactVoicePlayerKeepsTimeAndStopInOneRowAndOffersRetry() {
+        var status by mutableStateOf(VoiceStatus.IDLE)
+        var retries = 0
+        composeRule.setContent {
+            QingliaoTheme(darkTheme = true) {
+                VoiceControls(
+                    VoicePlaybackState(status = status, positionMs = 5_000), 60_000,
+                    androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
+                    onToggle = { retries++ }, onStop = { status = VoiceStatus.IDLE },
+                )
+            }
+        }
+        val bounds = composeRule.onNodeWithContentDescription("播放语音").fetchSemanticsNode().boundsInRoot
+        with(composeRule.density) {
+            assertTrue(bounds.width <= 174.dp.toPx() && bounds.height <= 46.dp.toPx())
+        }
+        composeRule.onNodeWithText("1:00").assertIsDisplayed()
+        composeRule.runOnIdle { status = VoiceStatus.LOADING }
+        composeRule.onNodeWithContentDescription("语音加载中").assertIsNotEnabled()
+        composeRule.runOnIdle { status = VoiceStatus.PLAYING }
+        composeRule.onNodeWithText("0:05").assertIsDisplayed()
+        val pause = composeRule.onNodeWithContentDescription("暂停语音").fetchSemanticsNode().boundsInRoot
+        val stop = composeRule.onNodeWithContentDescription("停止语音").assertIsDisplayed()
+        assertTrue(pause.right <= stop.fetchSemanticsNode().boundsInRoot.left)
+        stop.performClick()
+        composeRule.onNodeWithText("1:00").assertIsDisplayed()
+        composeRule.runOnIdle { status = VoiceStatus.ERROR }
+        composeRule.onNodeWithContentDescription("重试播放语音").assertIsDisplayed().performClick()
+        assertEquals(1, retries)
+    }
 
     @Test
     fun narrowSearchResultsDistinguishNamesakesAndOpenTheRightMessage() {

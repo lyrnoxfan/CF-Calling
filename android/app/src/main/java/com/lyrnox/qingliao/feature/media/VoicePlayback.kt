@@ -14,26 +14,24 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -43,7 +41,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.sp
@@ -614,115 +611,110 @@ fun VoiceMessageButton(
     tint: Color = LocalContentColor.current,
 ) {
     val state by controller.state.collectAsState()
-    val active = state.messageId == messageId
-    val playing = active && state.status == VoiceStatus.PLAYING
-    val loading = active && state.status == VoiceStatus.LOADING
-    val failed = active && state.status == VoiceStatus.ERROR
     val hintMs = (durationSeconds * 1000.0).toLong().coerceAtLeast(0L)
-    val durationMs = if (active && state.durationMs > 0L) state.durationMs else hintMs
-    val positionMs = if (active) state.positionMs else 0L
-    val fraction = if (durationMs > 0L) {
-        (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-    } else {
-        0f
-    }
-    val playLabel = when {
-        loading -> "语音加载中"
-        playing -> "暂停语音"
-        else -> "播放语音"
-    }
-    val barSeed = messageId.hashCode()
-    val barCount = 27
+    VoiceControls(
+        playback = if (state.messageId == messageId) state else VoicePlaybackState(),
+        hintMs = hintMs, tint = tint, modifier = modifier,
+        onToggle = { controller.toggle(roomId, messageId, hintMs) },
+        onStop = controller::stop,
+    )
+}
 
-    Column(
-        modifier = modifier
-            .widthIn(min = 200.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(enabled = !loading) {
-                controller.toggle(roomId, messageId, hintMs)
-            }
-            .padding(end = 10.dp, top = 2.dp, bottom = 2.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+// Decorative bars show playback progress, not measured amplitude.
+private val voiceLevels = intArrayOf(5, 10, 7, 15, 20, 12, 6, 10, 16, 9, 13, 19, 11, 6, 10, 14, 8, 5)
+
+@Composable
+internal fun VoiceControls(
+    playback: VoicePlaybackState,
+    hintMs: Long,
+    tint: Color,
+    onToggle: () -> Unit,
+    onStop: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val playing = playback.status == VoiceStatus.PLAYING
+    val started = playing || playback.status == VoiceStatus.PAUSED
+    val failed = playback.status == VoiceStatus.ERROR
+    val loading = playback.status == VoiceStatus.LOADING
+    val duration = playback.durationMs.takeIf { it > 0 } ?: hintMs
+    val progress = if (duration > 0) playback.positionMs.toFloat() / duration else 0f
+    val label = when (playback.status) {
+        VoiceStatus.LOADING -> "语音加载中"
+        VoiceStatus.PLAYING -> "暂停语音"
+        VoiceStatus.PAUSED -> "继续播放语音"
+        VoiceStatus.ERROR -> "重试播放语音"
+        VoiceStatus.IDLE -> "播放语音"
+    }
+    val time = when {
+        failed -> "重试"
+        started -> formatPlaybackTime(playback.positionMs)
+        duration > 0 -> formatPlaybackTime(duration)
+        else -> "–:––"
+    }
+    Row(modifier.width(172.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).heightIn(min = 44.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .clickable(enabled = !loading, role = Role.Button, onClick = onToggle)
+                .semantics {
+                    contentDescription = label
+                    if (failed) stateDescription = playback.error ?: "语音播放失败"
+                    else if (started) stateDescription = "总时长 " + formatPlaybackTime(duration)
+                }
+                .padding(horizontal = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Box(
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(CircleShape)
-                    .background(tint.copy(alpha = 0.16f))
-                    .semantics { contentDescription = playLabel },
+                Modifier.size(30.dp).clip(CircleShape).background(tint.copy(alpha = 0.13f)),
                 contentAlignment = Alignment.Center,
             ) {
-                when {
-                    loading -> Text("…", fontSize = 18.sp, color = tint)
-                    playing -> {
-                        Canvas(Modifier.size(16.dp)) {
-                            val barW = size.width * 0.26f
-                            drawRoundRect(color = tint, topLeft = Offset(0f, 0f), size = Size(barW, size.height), cornerRadius = CornerRadius(barW / 2f))
-                            drawRoundRect(color = tint, topLeft = Offset(size.width - barW, 0f), size = Size(barW, size.height), cornerRadius = CornerRadius(barW / 2f))
-                        }
-                    }
-                    else -> {
-                        Canvas(Modifier.size(18.dp)) {
-                            val path = androidx.compose.ui.graphics.Path().apply {
-                                moveTo(size.width * 0.24f, size.height * 0.12f)
-                                lineTo(size.width * 0.86f, size.height * 0.5f)
-                                lineTo(size.width * 0.24f, size.height * 0.88f)
-                                close()
+                if (loading) {
+                    CircularProgressIndicator(Modifier.size(15.dp), color = tint, strokeWidth = 2.dp)
+                } else {
+                    Canvas(Modifier.size(15.dp)) {
+                        if (playing) {
+                            val w = size.width * 0.22f
+                            for (x in listOf(0.16f, 0.62f)) {
+                                drawRoundRect(tint, Offset(size.width * x, 0f), Size(w, size.height), CornerRadius(w / 2))
                             }
-                            drawPath(path, tint)
+                        } else {
+                            drawPath(androidx.compose.ui.graphics.Path().apply {
+                                moveTo(size.width * 0.22f, size.height * 0.06f)
+                                lineTo(size.width * 0.94f, size.height * 0.5f)
+                                lineTo(size.width * 0.22f, size.height * 0.94f)
+                                close()
+                            }, tint)
                         }
                     }
                 }
             }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Canvas(
-                    modifier = Modifier.fillMaxWidth().height(30.dp),
-                ) {
-                    val gap = size.width / (barCount * 2f - 1f)
-                    val barW = gap
-                    for (i in 0 until barCount) {
-                        val hash = (barSeed * 31 + i * 17) and 0x7fffffff
-                        val level = 0.28f + (hash % 72) / 100f
-                        val h = size.height * level
-                        val x = i * gap * 2f + gap / 2f
-                        val played = (i + 0.5f) / barCount <= fraction
-                        drawRoundRect(
-                            color = if (played) tint else tint.copy(alpha = 0.34f),
-                            topLeft = Offset(x, (size.height - h) / 2f),
-                            size = Size(barW, h),
-                            cornerRadius = CornerRadius(barW / 2f),
-                        )
-                    }
-                }
-                Spacer(Modifier.height(2.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = when {
-                            failed -> state.error ?: "语音播放失败"
-                            active -> "${formatPlaybackTime(positionMs)} / ${formatPlaybackTime(durationMs)}"
-                            else -> formatPlaybackTime(durationMs)
-                        },
-                        fontSize = 11.sp,
-                        color = if (failed) MaterialTheme.colorScheme.error else tint.copy(alpha = 0.78f),
-                        maxLines = 1,
+            Spacer(Modifier.width(8.dp))
+            Canvas(Modifier.weight(1f).height(20.dp)) {
+                val step = size.width / voiceLevels.size
+                val w = step * 0.58f
+                voiceLevels.forEachIndexed { index, level ->
+                    val h = size.height * level / 20f
+                    drawRoundRect(
+                        if (index + 0.5f <= progress * voiceLevels.size) tint else tint.copy(alpha = 0.42f),
+                        Offset((index + 0.5f) * step - w / 2, (size.height - h) / 2),
+                        Size(w, h), CornerRadius(w / 2),
                     )
-                    if (active && (playing || state.status == VoiceStatus.PAUSED)) {
-                        Text(
-                            text = "停止",
-                            fontSize = 11.sp,
-                            color = tint.copy(alpha = 0.78f),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { controller.stop() }
-                                .padding(horizontal = 4.dp, vertical = 2.dp),
-                        )
-                    }
                 }
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                time, color = if (failed) MaterialTheme.colorScheme.error else tint,
+                fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+            )
+        }
+        if (started) {
+            Box(
+                Modifier.size(44.dp).clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onStop)
+                    .semantics { contentDescription = "停止语音" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.size(12.dp).background(tint, RoundedCornerShape(3.dp)))
             }
         }
     }
