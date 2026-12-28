@@ -61,6 +61,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -343,30 +344,40 @@ private fun ParticipantGrid(
                                     participant.track, checkNotNull(participant.eglContext), mirror = participant.memberId.isEmpty(),
                                     modifier = Modifier.weight(1f).fillMaxWidth(),
                                 )
-                                Row(
-                                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    val name = participant.nickname.ifBlank { "在线成员" }
-                                    Text(
-                                        if (participant.memberId.isEmpty()) name else "$name · #${participant.memberId.take(6)}",
-                                        modifier = Modifier.weight(1f),
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                        color = Color(0xFFDAEAE9), fontSize = 12.sp,
-                                    )
-                                    Text(
-                                        if (focused == null) "放大" else "还原",
-                                        color = Color(0xFF84E8CF), fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                    )
-                                }
+                                ParticipantCaption(participant.nickname, participant.memberId, focused != null)
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/** Keep the same short ID as the call picker, even when the nickname has to ellipsize. */
+@Composable
+internal fun ParticipantCaption(name: String, memberId: String, focused: Boolean, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Text(
+            name.ifBlank { "在线成员" }, modifier = Modifier.weight(1f),
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            color = Color(0xFFE5F3F1), fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium,
+        )
+        if (memberId.isNotEmpty()) {
+            Text(
+                "#${memberId.take(8)}", color = Color(0xFFB1CBC9), fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp, lineHeight = 16.sp, maxLines = 1,
+            )
+        }
+        Text(
+            if (focused) "还原" else "放大",
+            color = Color(0xFF84E8CF), fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
     }
 }
 

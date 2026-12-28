@@ -1,9 +1,11 @@
 package com.lyrnox.qingliao.ui
 
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.SemanticsActions
@@ -33,6 +35,7 @@ import com.lyrnox.qingliao.feature.auth.AuthScreen
 import com.lyrnox.qingliao.feature.auth.AuthUiState
 import com.lyrnox.qingliao.feature.call.CallOverlay
 import com.lyrnox.qingliao.feature.call.IncomingCallDialog
+import com.lyrnox.qingliao.feature.call.ParticipantCaption
 import com.lyrnox.qingliao.feature.call.CallUiState
 import com.lyrnox.qingliao.feature.call.CallPhase
 import com.lyrnox.qingliao.feature.chat.ui.ChatEmptyState
@@ -105,6 +108,30 @@ class ComposeUiTest {
             assertEquals(1, opened)
             assertEquals(1, actions)
         }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun narrowVideoCaptionKeepsTheCallerCodeBetweenNameAndAction() {
+        val name = "周末读书会".repeat(8)
+        var local by mutableStateOf(false)
+        composeRule.setContent {
+            QingliaoTheme(darkTheme = true) {
+                ParticipantCaption(
+                    name = if (local) "我" else name,
+                    memberId = if (local) "" else "ab123456-rest",
+                    focused = local, modifier = Modifier.width(148.dp),
+                )
+            }
+        }
+        val title = composeRule.onNodeWithText(name).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val code = composeRule.onNodeWithText("#ab123456").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val action = composeRule.onNodeWithText("放大").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(title.right <= code.left && code.right <= action.left)
+        composeRule.runOnIdle { local = true }
+        composeRule.onNodeWithText("#ab123456").assertDoesNotExist()
+        composeRule.onNodeWithText("我").assertIsDisplayed()
+        composeRule.onNodeWithText("还原").assertIsDisplayed()
     }
 
     @Test
