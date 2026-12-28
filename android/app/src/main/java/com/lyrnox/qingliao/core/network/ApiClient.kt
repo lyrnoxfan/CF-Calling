@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType
@@ -27,6 +28,31 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+
+// Response headers can arrive long before the body. Keep the call cancellable
+// and the body read on OkHttp's dispatcher until the entire JSON response is ready.
+internal suspend fun <T : Any> Call.readApiResponse(
+    timeoutMs: Long = 35_000L,
+    read: (Response) -> T,
+): T = withTimeoutOrNull(timeoutMs) {
+    suspendCancellableCoroutine<T> { cont ->
+        cont.invokeOnCancellation { this@readApiResponse.cancel() }
+        enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                if (cont.isActive) cont.resumeWithException(e)
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                if (!cont.isActive) {
+                    response.close()
+                    return
+                }
+                val result = runCatching { response.use(read) }
+                if (cont.isActive) cont.resumeWith(result)
+            }
+        })
+    }
+} ?: throw SocketTimeoutException("请求超时")
 
 /** OkHttp 实现：共享单一 client，只做 HTTP/WS/解析/错误分类。 */
 class ApiClient(
@@ -112,8 +138,7 @@ class ApiClient(
         }
         val request = builder.build()
         return try {
-            val response = okHttpClient.newCall(request).await()
-            response.use { resp ->
+            okHttpClient.newCall(request).readApiResponse { resp ->
                 val text = resp.body?.string() ?: ""
                 val json = if (text.isBlank()) null else try {
                     JSONObject(text)
