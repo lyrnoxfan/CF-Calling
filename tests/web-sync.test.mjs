@@ -1627,6 +1627,13 @@ test('keeping a voice draft after group access expires returns to the password p
   await page.click('#cancelRecord');await page.evaluate(()=>testAudio.close());
 });
 
+async function resizeDialogViewport(page,viewport){
+  await page.setViewportSize(viewport);
+  // Chromium can report the new dimensions before the app's resize handler runs.
+  await page.waitForFunction(height=>
+    document.documentElement.style.getPropertyValue('--app-height')===height+'px',viewport.height)
+}
+
 test('forwarding among multiple conversations requires a choice and explains public visibility',async t=>{
   const gate=Promise.withResolvers(),started=Promise.withResolvers(),sends=[];
   const {page}=await fixture(t,async(path,route)=>{
@@ -1653,7 +1660,7 @@ test('forwarding among multiple conversations requires a choice and explains pub
   assert.match(await page.textContent('#forwardHint'),/所有访客可见/);
   assert.equal(await page.textContent('#confirmForward'),'公开转发');
   for(const viewport of [{width:320,height:640},{width:724,height:350},{width:1220,height:800}]){
-    await page.setViewportSize(viewport);
+    await resizeDialogViewport(page,viewport);
     assert.ok(await page.locator('#forwardDialog').evaluate(dialog=>{
       const preview=dialog.querySelector('#forwardPreview');
       return preview.scrollHeight>preview.clientHeight&&dialog.scrollHeight<=dialog.clientHeight&&
@@ -1728,7 +1735,7 @@ test('search keeps the keyword editable and namesake IDs readable beside long da
   await input.click();await page.keyboard.type('test');await page.click('#searchSubmit');
   await page.locator('.search-result').first().waitFor();
   for(const viewport of [{width:320,height:640},{width:640,height:320},{width:1280,height:800}]){
-    await page.setViewportSize(viewport);
+    await resizeDialogViewport(page,viewport);
     await page.waitForFunction(()=>{
       const dialog=document.getElementById('searchDialog'),list=document.getElementById('searchResults');
       return dialog.scrollHeight<=dialog.clientHeight+1&&list.scrollHeight>list.clientHeight
