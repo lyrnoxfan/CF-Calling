@@ -287,7 +287,19 @@
         <button type="submit" id="confirmForward" class="primary-action">确认转发</button></div>
     </form>
   </dialog>
-  <dialog id="deleteDialog" class="modal-dialog" aria-labelledby="deleteTitle" aria-describedby="deleteHint"><h2 id="deleteTitle">删除这条消息？</h2><p id="deleteHint">删除后，会话里的所有人都将无法再查看这条消息。</p><div class="dialog-actions"><button id="cancelDelete" type="button">取消</button><button id="confirmDelete" type="button" class="primary-action">删除消息</button></div></dialog>
+  <dialog id="deleteDialog" class="modal-dialog room-dialog" aria-labelledby="deleteTitle" aria-describedby="deletePreview deleteHint">
+    <div class="room-dialog-heading">
+      <span id="deleteIcon" class="room-dialog-icon" aria-hidden="true"></span>
+      <h2 id="deleteTitle">删除这条消息？</h2>
+    </div>
+    <p id="deletePreview" dir="auto"></p>
+    <p id="deleteHint">所有成员都将看不到原消息。已发送的引用和转发仍会保留。</p>
+    <p id="deleteError" class="error" role="alert"></p>
+    <div class="dialog-actions">
+      <button id="cancelDelete" type="button" autofocus>取消</button>
+      <button id="confirmDelete" type="button">删除消息</button>
+    </div>
+  </dialog>
   <dialog id="searchDialog" class="modal-dialog search-dialog" aria-labelledby="searchTitle">
     <form id="searchForm" role="search">
       <div class="search-heading">

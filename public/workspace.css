@@ -993,3 +993,16 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
  #forwardDialog .dialog-actions{margin-top:10px}
  #forwardPreview{margin-top:9px;max-height:clamp(40px,calc(100dvh - 276px),84px);padding-block:8px}
 }
+
+#deleteIcon{color:var(--danger);background:color-mix(in srgb,var(--danger) 10%,transparent)}
+#deletePreview{
+ display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;
+ overflow-wrap:anywhere;text-wrap:wrap;background:var(--other);border-radius:16px;
+ padding-inline:14px;line-height:1.6;color:var(--ink);font-size:14px;border-block:10px solid var(--other)
+}
+#deleteHint{text-wrap:pretty}
+#confirmDelete{background:#b6354b;color:white;font-weight:600}
+[data-theme=dark] #confirmDelete{background:var(--danger);color:#421822}
+@media(max-height:480px){
+ #deletePreview{-webkit-line-clamp:1;border-block-width:7px}
+}

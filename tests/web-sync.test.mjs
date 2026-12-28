@@ -1670,3 +1670,45 @@ test('forwarding among multiple conversations requires a choice and explains pub
   }finally{gate.resolve()}
   await page.locator('#forwardDialog').waitFor({state:'hidden'});
 });
+
+test('delete confirmation locks a pending message, offers inline retry and follows a live deletion',async t=>{
+  const ready=Promise.withResolvers(),release=Promise.withResolvers();
+  let attempts=0;
+  const {page,sockets}=await fixture(t,async(path,route)=>{
+    if(path.endsWith('/history')){
+      await route.fulfill({json:{messages:[{...message('mine','> 阿宁：旧内容\n\n要删除的回复'),mine:true}]}});
+    }else if(path.endsWith('/delete/mine')){
+      if(++attempts===1){
+        ready.resolve();await release.promise;
+        await route.fulfill({status:503,json:{error:'服务暂不可用'}});
+      }else await route.fulfill({json:{}});
+    }else return false;
+    return true
+  });
+  const open=async()=>{
+    await page.locator('.mine .bubble').click({button:'right'});
+    await page.click('#deleteMessage');
+  };
+  await open();
+  const confirm=page.locator('#confirmDelete');
+  await confirm.click();await ready.promise;
+  assert.ok(await confirm.isDisabled());
+  await page.keyboard.press('Escape');await open();
+  assert.ok(await confirm.isDisabled());
+  assert.equal(await page.textContent('#deletePreview'),'要删除的回复');
+  release.resolve();
+  await page.locator('#deleteError').getByText('服务暂不可用').waitFor();
+  assert.ok(await confirm.isEnabled());
+  await confirm.click();
+  await page.getByText('消息已删除').waitFor();
+  assert.equal(attempts,2);
+  sockets[0].send(JSON.stringify({type:'message',message:{...message('file',null),mine:true,kind:'file',filename:'会议记录.pdf',size:999}}));
+  await page.getByText('会议记录.pdf').waitFor();
+  await page.locator('[data-id=file] .bubble').click({button:'right'});
+  await page.click('#deleteMessage');
+  assert.match(await page.textContent('#deletePreview'),/会议记录.pdf/);
+  sockets[0].send(JSON.stringify({type:'deleted',id:'file'}));
+  await page.locator('#deleteDialog').waitFor({state:'hidden'});
+  await page.waitForFunction(()=>!document.getElementById('deletePreview').textContent);
+  assert.equal(attempts,2)
+});

@@ -329,6 +329,7 @@ function mergeMessage(m){
     if(article)previewObserver?.unobserve(article);
     m={...m,deleted:1,text:null,filename:null,mime:null,duration:null,size:null};
     if(viewing?.messageId===m.id)$('lightbox').close();
+    if(deleting?.id===m.id)$('deleteDialog').close();
     if(forwarding?.id===m.id)$('forwardDialog').close();
     if(replying?.id===m.id)clearReply();
     if(menuMessage?.id===m.id)closeMessageMenu();
@@ -599,7 +600,7 @@ function clearConversationView(){
     $('conversationInitial').hidden=true;$('conversationInitial').textContent='';
     $('roomName').textContent=room==='lobby'?'公共大厅':'正在打开会话';
     $('searchInput').value='';$('searchResults').replaceChildren();
-    $('replyText').textContent='';$('replyName').textContent='';deleting=null;
+    $('replyText').textContent='';$('replyName').textContent='';deleting=null;deleteRequests.clear();
 }
 function clearIdentity(){
   closeRoomPrompt();
@@ -1169,7 +1170,50 @@ for(const emoji of ['👍','❤️','😂','👏','🎉']){
   $('quickReplies').append(button)
 }
 $('cancelReply').onclick=clearReply;
-let deleting=null;$('deleteMessage').onclick=()=>{deleting=menuMessage;closeMessageMenu();$('deleteDialog').showModal()};$('cancelDelete').onclick=()=>$('deleteDialog').close();$('confirmDelete').onclick=async()=>{if(!deleting)return;const gen=roomGeneration,target=deleting;try{await api(endpoint('delete',target.id),{method:'POST',body:'{}'});if(gen!==roomGeneration||deleting!==target)return;putMessage({...target,deleted:1,text:null});$('deleteDialog').close();deleting=null}catch(e){notice(e.message)}};
+let deleting=null;
+const deleteRequests=new Set();
+$('deleteIcon').append($('deleteMessage').querySelector('svg').cloneNode(true));
+function deleteState(error=''){
+  const pending=deleteRequests.has(deleting.id);
+  $('confirmDelete').disabled=pending;
+  $('confirmDelete').textContent=pending?'正在删除…':error?'重试删除':'删除消息';
+  $('cancelDelete').textContent=pending?'关闭':'取消';
+  $('deleteError').textContent=error
+}
+$('deleteMessage').onclick=()=>{
+  const m=deleting=menuMessage;
+  closeMessageMenu();
+  $('deletePreview').textContent=m.kind==='text'?(splitQuote(m.text)?.body||m.text):
+    [searchKind[m.kind]||'附件',m.filename].filter(Boolean).join(' · ');
+  deleteState();
+  $('deleteDialog').showModal()
+};
+$('cancelDelete').onclick=()=>$('deleteDialog').close();
+$('deleteDialog').addEventListener('close',()=>{
+  if($('deleteDialog').open)return;
+  deleting=null;
+  $('deletePreview').textContent=$('deleteError').textContent=''
+});
+$('confirmDelete').onclick=async()=>{
+  if(!deleting||deleteRequests.has(deleting.id))return;
+  const gen=roomGeneration,{id}=deleting;
+  let error='';
+  deleteRequests.add(id);deleteState();
+  try{
+    await api(endpoint('delete',id),{method:'POST',body:'{}',signal:AbortSignal.timeout(15000)});
+    const target=messages.get(id);
+    if(gen===roomGeneration&&target&&!target.deleted)putMessage({...target,deleted:1,text:null})
+  }catch(e){
+    if(gen!==roomGeneration||messages.get(id)?.deleted)return;
+    error=e.name==='TimeoutError'?'未收到删除确认，请重试':e.message;
+    if(!$('deleteDialog').open)notice(error);
+  }finally{
+    if(gen===roomGeneration){
+      deleteRequests.delete(id);
+      if(deleting?.id===id)deleteState(error)
+    }
+  }
+};
 $('messageMenu').onkeydown=ev=>{const buttons=[...$('messageMenu').querySelectorAll('button:not([hidden])')];if(['ArrowDown','ArrowUp'].includes(ev.key)){ev.preventDefault();const i=buttons.indexOf(document.activeElement);buttons[(i+(ev.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length].focus()}if(ev.key==='Escape'){ev.preventDefault();closeMessageMenu()?.focus()}};
 $('joinRoomMore').onclick=()=>{
   $('roomMore').hidden=true;
