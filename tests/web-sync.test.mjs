@@ -2248,3 +2248,34 @@ test('a stalled room join unlocks the form and allows a single manual retry',asy
     assert.equal(attempts,2)
   }finally{release.resolve()}
 });
+
+test('grouped messages keep one avatar and a visible short ID even after a deletion',async t=>{
+  const nickname='同名的朋友'.repeat(5);
+  const peer=(id,text,authorId='12345678-A')=>({...message(id,text),nickname,authorId});
+  const {page,sockets}=await fixture(t,async(path,route)=>{
+    if(!path.endsWith('/history'))return false;
+    await route.fulfill({json:{messages:[
+      peer('a','早安'),peer('b','会议改到下午两点了'),peer('c','在老地方见'),
+      peer('d','收到','abcdef01-B')
+    ],next:null}});
+    return true;
+  });
+  const first=page.locator('[data-id=a]'),last=page.locator('[data-id=c]');
+  await first.locator('.nickname').getByText(nickname+' · #12345678',{exact:true}).waitFor();
+  const avatars=()=>page.locator('.message-avatar:visible').evaluateAll(nodes=>nodes.map(n=>n.closest('article').dataset.id));
+  for(const [width,height] of [[320,640],[1220,760]]){
+    await resizeViewport(page,{width,height});
+    assert.deepEqual(await avatars(),['c','d']);
+    assert.ok(await first.evaluate(row=>{
+      const name=row.querySelector('.sender-name'),id=row.querySelector('.sender-id');
+      const parent=row.querySelector('.message-content').getBoundingClientRect();
+      return (innerWidth>320||name.scrollWidth>name.clientWidth)&&id.scrollWidth<=id.clientWidth&&
+        id.getBoundingClientRect().right<=parent.right&&row.querySelector('.bubble').offsetWidth<100
+    }));
+    assert.equal(await page.locator('[data-id=d] .sender-id').textContent(),' · #abcdef01');
+  }
+  sockets[0].send(JSON.stringify({type:'deleted',id:'b'}));
+  await page.getByText('消息已删除').waitFor();
+  await last.locator('.nickname').waitFor();
+  assert.deepEqual(await avatars(),['a','c','d']);
+});
