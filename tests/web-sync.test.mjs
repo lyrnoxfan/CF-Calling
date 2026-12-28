@@ -2085,3 +2085,32 @@ test('a stalled media subscription releases the receiver for retry without abort
     ui.cleanup();return restored
   }),true)
 });
+
+test('a timed-out search keeps the query for retry and clears feedback when edited',async t=>{
+  const started=Promise.withResolvers(),release=Promise.withResolvers(),queries=[];
+  const {page}=await fixture(t,async(path,route)=>{
+    if(!path.endsWith('/search'))return false;
+    queries.push(new URL(route.request().url()).searchParams.get('q'));
+    if(queries.length===1){started.resolve();await release.promise}
+    await route.fulfill({json:{results:[]}});return true
+  });
+  await page.clock.install();
+  await resizeViewport(page,{width:640,height:320});
+  await page.click('#moreToggle');await page.click('#searchMenu');
+  await page.fill('#searchInput','约定地点');await page.click('#searchSubmit');
+  await started.promise;
+  try{
+    assert.ok(await page.isDisabled('#searchSubmit'));
+    await page.clock.fastForward(15001);
+    await page.getByText('搜索超时，请重试').waitFor();
+    assert.equal(await page.inputValue('#searchInput'),'约定地点');
+    await page.locator('#searchDialog').getByRole('button',{name:'重试'}).click();
+    await page.locator('#searchEmpty').waitFor();
+    assert.deepEqual(queries,['约定地点','约定地点']);
+    assert.ok(await page.locator('#searchDialog').evaluate(el=>el.scrollHeight<=el.clientHeight+1));
+    assert.equal(await page.textContent('#searchError'),'');
+    assert.equal(await page.textContent('#searchSubmit'),'搜索');
+    await page.fill('#searchInput','别的地点');
+    assert.ok(!await page.isVisible('#searchEmpty'))
+  }finally{release.resolve()}
+});

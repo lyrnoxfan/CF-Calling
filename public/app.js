@@ -776,7 +776,7 @@ const searchDeletes=new Set();
 function updateSearchCount(){
   const count=$('searchResults').childElementCount;
   $('searchEmpty').hidden=count>0;
-  $('searchSummary').textContent=count?'找到 '+count+' 条消息 · 点击查看上下文':'未找到结果'
+  $('searchSummary').textContent=count?'找到 '+count+' 条消息 · 点击查看上下文':''
 }
 function removeSearchResult(id){
   if(!$('searchDialog').open)return;
@@ -790,7 +790,7 @@ function removeSearchResult(id){
 function resetSearch(){
   searchRequest?.abort();searchRequest=null;
   searchDeletes.clear();
-  $('searchSubmit').disabled=false;
+  $('searchSubmit').disabled=false;$('searchSubmit').textContent='搜索';
   $('searchResults').removeAttribute('aria-busy');
   $('searchResults').replaceChildren();
   $('searchError').textContent=$('searchSummary').textContent='';
@@ -855,13 +855,17 @@ $('searchForm').onsubmit=async ev=>{
   $('searchSubmit').disabled=true;
   $('searchResults').setAttribute('aria-busy','true');
   $('searchSummary').textContent='正在搜索…';
+  const timeout=setTimeout(()=>request.abort(),15000);
   try{
     const result=await api(endpoint('search')+'?q='+encodeURIComponent(query),{signal:request.signal});
     if(current())renderSearchResults(result.results||[],query)
   }catch(e){
     if(!current())return;
-    $('searchSummary').textContent='';$('searchError').textContent=e.message
+    $('searchSummary').textContent='';
+    $('searchError').textContent=request.signal.aborted?'搜索超时，请重试':e.status?e.message:'无法连接，请检查网络后重试';
+    $('searchSubmit').textContent='重试'
   }finally{
+    clearTimeout(timeout);
     if(searchRequest===request){
       searchRequest=null;searchDeletes.clear();
       $('searchSubmit').disabled=false;$('searchResults').removeAttribute('aria-busy')

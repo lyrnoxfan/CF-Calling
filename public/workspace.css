@@ -668,7 +668,19 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
 .search-result-kind{display:inline-block;margin-inline-end:6px;padding:1px 7px;border-radius:7px;color:var(--green);font-size:11px;font-weight:600;background:var(--surface)}
 .search-result-text mark{color:var(--ink);background:var(--mine);border-radius:4px;padding:1px 2px;font-weight:600}
 #searchEmpty{padding-bottom:12px;color:var(--muted);font-size:13px}
-#searchSummary:has(+ #searchResults[aria-busy=true]){color:var(--green)}
+#searchSummary:has(+ #searchResults[aria-busy=true]){
+ display:flex;align-items:center;gap:9px;color:var(--green);font-size:13px
+}
+#searchSummary:has(+ #searchResults[aria-busy=true])::before{
+ content:"";width:14px;height:14px;border:2px solid var(--soft);border-top-color:currentColor;border-radius:50%
+}
+@media(prefers-reduced-motion:no-preference){
+ #searchSummary:has(+ #searchResults[aria-busy=true])::before{animation:preview-spin 1s linear infinite}
+}
+@media(max-height:480px){
+ #searchEmpty{display:grid;grid-template-columns:auto auto;gap:1px 12px;padding:14px 4px 2px}
+ #searchEmpty>svg{grid-row:span 2;margin:0;padding:11px;border-radius:16px}
+}
 
 /* A single scroll area keeps the category selector in reach. */
 #emojiPicker{
@@ -1083,7 +1095,7 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
 }
 
 #entryError:empty{display:none}
-#entryError:not(:empty){
+#entryError:not(:empty),#searchError:not(:empty){
  margin:10px 0 0;padding:9px 12px;line-height:1.5;overflow-wrap:anywhere;border-radius:13px;
  background:color-mix(in srgb,var(--danger) 9%,transparent)
 }
