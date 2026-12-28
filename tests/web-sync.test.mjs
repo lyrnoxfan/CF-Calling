@@ -2133,3 +2133,60 @@ test('an expired nickname edit clears the old identity and never submits a new l
   assert.equal(await page.locator('#messageList .message').count(),0);
   assert.equal(requests.filter(p=>p==='/api/session').length,1)
 });
+
+test('custom room numbers validate in place and stay visible when access expires',async t=>{
+  let submissions=0;
+  const {page}=await fixture(t,async(path,route)=>{
+    if(path==='/api/rooms'){
+      const body=route.request().postDataJSON();
+      assert.equal(body.roomId,'Study-Club');
+      await route.fulfill(++submissions===1?{status:409,json:{error:'房间号已被占用，请换一个'}}:{json:{id:body.roomId}});
+    }else if(path==='/api/r/Study-Club/state')await route.fulfill({status:403,json:{error:'访问已过期'}});
+    else return false;
+    return true
+  });
+  await page.click('#moreToggle');await page.click('#createRoomMore');
+  await page.fill('#roomInput','周末自习');await page.fill('#password','long-password');
+  const submit=page.locator('#privateForm button[type=submit]');
+  for(const id of ['lo','LoBbY','a_b']){
+    await page.fill('#customRoomId',id);await submit.click();
+    assert.equal(await page.locator('#customRoomId').getAttribute('aria-invalid'),'true')
+  }
+  assert.equal(submissions,0);
+  await page.fill('#customRoomId','Study-Club');await submit.click();
+  await page.getByText('房间号已被占用，请换一个').waitFor();
+  assert.equal(await page.inputValue('#password'),'long-password');
+  await resizeViewport(page,{width:640,height:320});
+  assert.ok(await page.locator('#private').evaluate(d=>d.scrollHeight<=d.clientHeight+1&&d.scrollWidth<=d.clientWidth+1));
+  await submit.click();
+  await page.getByText('重新进入群聊').waitFor();
+  assert.match(await page.textContent('#privateHint'),/Study-Club/);
+  assert.ok(!await page.isVisible('#customRoomId'));
+  assert.equal(await page.inputValue('#password'),'');
+  assert.equal(submissions,2)
+});
+
+test('a stalled room join unlocks the form and allows a single manual retry',async t=>{
+  const first=Promise.withResolvers(),release=Promise.withResolvers();
+  let attempts=0;
+  const {page}=await fixture(t,async(path,route)=>{
+    if(!path.endsWith('/join'))return false;
+    if(++attempts===1){first.resolve();await release.promise}
+    await route.fulfill({json:{}});return true
+  });
+  await page.click('#moreToggle');await page.click('#joinRoomMore');
+  await page.fill('#joinRoomCode','study-7');await page.fill('#joinRoomPassword','x');
+  await page.clock.install();
+  const submit=page.locator('#joinRoomForm button[type=submit]');
+  try{
+    await submit.click();await first.promise;
+    await page.clock.fastForward(15001);
+    await page.getByText('加入超时，请重试').waitFor();
+    assert.ok(await submit.isEnabled());
+    assert.equal(await page.inputValue('#joinRoomPassword'),'x');
+    assert.equal(attempts,1);
+    await submit.click();await page.getByText('历史-study-7').waitFor();
+    assert.equal(await page.inputValue('#joinRoomPassword'),'');
+    assert.equal(attempts,2)
+  }finally{release.resolve()}
+});

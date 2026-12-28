@@ -696,6 +696,7 @@ function closeRoomPrompt(){
   roomPrompt=null;
   request?.abort();
   dialog.querySelector('form').reset();
+  dialog.querySelector('[aria-invalid]')?.removeAttribute('aria-invalid');
   dialog.close()
 }
 function showRoomPrompt(mode){
@@ -716,14 +717,18 @@ function showRoomPrompt(mode){
   }
   if(!join){
     $('privateTitle').textContent=create?'新建群聊':'重新进入群聊';
-    const roomNumber=/^\d{10}$/.test(room)?'房号 '+room+' · ':'';
-    $('privateHint').textContent=create?'口令至少 8 个字符，请只分享给信任的人。':roomNumber+'访问已过期，请重新输入群聊口令。';
-    $('roomLabel').hidden=!create;
+    const roomNumber='房号 '+room+' · ';
+    $('privateHint').textContent=create?'房号可用 3–24 位字母、数字或连字符。口令至少 8 个字符。':roomNumber+'访问已过期，请重新输入群聊口令。';
+    $('roomLabel').hidden=$('customRoomLabel').hidden=!create;
+    dialog.classList.toggle('creating',create);
     $('roomInput').required=create;
     $('password').autocomplete=create?'new-password':'off'
   }
   error.textContent='';
-  form.oninput=()=>{error.textContent=''};
+  form.oninput=()=>{
+    error.textContent='';
+    form.querySelector('[aria-invalid]')?.removeAttribute('aria-invalid')
+  };
   busy(false);
   const cancel=async()=>{
     closeRoomPrompt();
@@ -740,25 +745,38 @@ function showRoomPrompt(mode){
     event.preventDefault();
     if(prompt!==roomPrompt||prompt.request)return;
     const code=join?$('joinRoomCode').value.trim():room;
-    if(join&&!/^[a-zA-Z0-9-]{1,80}$/.test(code)){
-      error.textContent='请输入有效的房号';$('joinRoomCode').focus();return
-    }
     const password=$(join?'joinRoomPassword':'password').value;
-    const body=create?{name:$('roomInput').value,password}:{password};
+    const custom=create?$('customRoomId').value.trim():'';
+    function invalid(input,message){
+      input.setAttribute('aria-invalid','true');
+      error.textContent=message;
+      input.focus()
+    }
+    if(join&&!/^[a-zA-Z0-9-]{1,80}$/.test(code))return invalid($('joinRoomCode'),'请输入有效的房号');
+    if(create&&!$('roomInput').value.trim())return invalid($('roomInput'),'请输入群聊名称');
+    if(custom&&!/^[a-zA-Z0-9-]{3,24}$/.test(custom))return invalid($('customRoomId'),'房号需为 3–24 位字母、数字或连字符');
+    if(custom.toLowerCase()==='lobby')return invalid($('customRoomId'),'该房号不可用，请换一个');
+    if(create&&password.trim().length<8)return invalid($('password'),'房间口令至少 8 个字符');
+    const body=create?{name:$('roomInput').value,password,roomId:custom||undefined}:{password};
     error.textContent='';
-    prompt.request=new AbortController();
+    const request=prompt.request=new AbortController();
+    const timeout=setTimeout(()=>request.abort(),15000);
     busy(true);
     let result;
     try{
       result=await api(create?'/api/rooms':'/api/r/'+encodeURIComponent(code)+'/join',{
-        method:'POST',body:JSON.stringify(body),signal:prompt.request.signal,
+        method:'POST',body:JSON.stringify(body),signal:request.signal,
       });
     }catch(e){
       if(prompt!==roomPrompt)return;
       prompt.request=null;busy(false);
-      error.textContent=e.message;
+      if(e.status===401){handleAuth(e);return}
+      if(custom&&e.status===409)return invalid($('customRoomId'),e.message);
+      error.textContent=request.signal.aborted
+        ?create?'创建超时，群聊可能已创建，请先确认后再试':'加入超时，请重试'
+        :e.message;
       return
-    }
+    }finally{clearTimeout(timeout)}
     if(prompt!==roomPrompt)return;
     prompt.request=null;
     closeRoomPrompt();

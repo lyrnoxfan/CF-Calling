@@ -292,3 +292,20 @@ test('editing a nickname requires the displayed session and never creates a new 
  assert.equal(saved.status,200);assert.equal(saved.body.id,current.id);
  assert.equal((await api(pa,'/api/session')).body.nickname,'新昵称')
 });
+
+test('the web room creator preserves custom ID case and the password still gates history',async()=>{
+ const context=await browser.newContext({viewport:{width:640,height:320}});
+ try{
+  const p=await context.newPage();
+  p.setDefaultTimeout(10000);
+  await p.goto(base);await p.fill('#nickname','自习室管理员');await p.click('#saveIdentity');
+  await p.locator('.connection.connected').waitFor({state:'attached'});
+  await p.click('#moreToggle');await p.click('#createRoomMore');
+  await p.fill('#roomInput','自习室');await p.fill('#customRoomId','Study-Club');
+  await p.fill('#password','study-pass');await p.click('#privateForm button[type=submit]');
+  await p.locator('#roomCode').waitFor({state:'visible'});
+  assert.equal(new URL(p.url()).searchParams.get('room'),'Study-Club');
+  assert.equal((await api(pb,'/api/r/Study-Club/history')).status,403);
+  assert.equal((await api(pb,'/api/r/Study-Club/join','POST',{password:'study-pass'})).status,200)
+ }finally{await context.close()}
+});
