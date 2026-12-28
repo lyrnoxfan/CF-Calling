@@ -37,8 +37,8 @@ function waitForPicture(figure,media,member){
 function gather(pc,timeout=8000){if(pc.iceGatheringState==='complete')return Promise.resolve();return new Promise(resolve=>{const timer=setTimeout(done,timeout);function done(){clearTimeout(timer);pc.removeEventListener('icegatheringstatechange',on);resolve()}function on(){if(pc.iceGatheringState==='complete')done()}pc.addEventListener('icegatheringstatechange',on)})}
 function connected(pc,timeout=20000){if(pc.connectionState==='connected')return Promise.resolve();return new Promise((resolve,reject)=>{const timer=setTimeout(()=>finish(new Error('媒体连接超时，请检查网络或配置 TURN')),timeout);function finish(e){clearTimeout(timer);pc.removeEventListener('connectionstatechange',on);e?reject(e):resolve()}function on(){if(pc.connectionState==='connected')finish();if(['failed','closed'].includes(pc.connectionState))finish(new Error('媒体连接失败'))}pc.addEventListener('connectionstatechange',on)})}
 export class CallUI {
- constructor({post,notice,self,room,connected,recording}){
- Object.assign(this,{post,notice,self,room,recording});
+ constructor({post,notice,self,room,connected,recording,beforeCapture}){
+ Object.assign(this,{post,notice,self,room,recording,beforeCapture});
  this.epoch=0;this.call=null;this.local=null;this.pub=null;this.sub=null;this.cap=null;
  this.joined=false;this.busy=false;this.syncing=false;this.again=false;
  this.subscribed=new Map();this.midMap=new Map();this.streams=new Map();
@@ -273,6 +273,7 @@ export class CallUI {
    this.busy=true;this.status='正在准备设备';this.draw();
    try{
      if(!navigator.mediaDevices||!window.RTCPeerConnection)throw new Error('此浏览器不支持音视频，或当前页面未使用 HTTPS');
+     this.beforeCapture?.();
      const local=await navigator.mediaDevices.getUserMedia({
        audio:{echoCancellation:true,noiseSuppression:true},
        video:call.kind==='video'?{width:{ideal:640},height:{ideal:360},frameRate:{ideal:20,max:24},facingMode:this.facing}:false

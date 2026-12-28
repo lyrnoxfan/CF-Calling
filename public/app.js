@@ -11,7 +11,14 @@ export async function api(path,options={}){const res=await fetch(path,{...option
 const endpoint=(op,arg='')=>`/api/r/${room}/${op}${arg?'/'+encodeURIComponent(arg):''}`;
 export const post=(op,b={},headers={},signal)=>api(endpoint(op),{method:'POST',headers,body:JSON.stringify(b),signal});
 let microphoneRequest=null;
-const call=new CallUI({post,notice,connected:()=>connected,self:()=>self,room:()=>room,recording:()=>!!(microphoneRequest||rec)});
+const call=new CallUI({
+  post,notice,connected:()=>connected,self:()=>self,room:()=>room,
+  recording:()=>!!(microphoneRequest||rec),
+  beforeCapture:()=>{
+    stopVoice();
+    $('recordPreview').pause()
+  }
+});
 const live=new LiveTools({post,send:v=>{if(ws?.readyState!==1)throw Error('会话连接未建立');ws.send(JSON.stringify(v))}});
 
 // 输入中提示只走 WebSocket 广播，不写入 D1；每条连接至少间隔 2 秒才发一次。

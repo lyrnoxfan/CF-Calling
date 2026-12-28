@@ -2348,9 +2348,10 @@ test('a pending mic grant can be cancelled without interrupting a newer recordin
   await page.click('#cancelRecord');await page.evaluate(()=>testAudio.close())
 });
 
-test('recording stops a playing voice note and preview playback stays exclusive',async t=>{
-  const {page}=await fixture(t,async(path,route)=>{
-    if(path.endsWith('/history')){
+async function voiceNoteFixture(t){
+  return fixture(t,async(path,route)=>{
+    if(path.endsWith('/call-start'))await route.fulfill({json:{call:mediaCall('video')}});
+    else if(path.endsWith('/history')){
       const voice={...message('note',null),kind:'audio',duration:8,size:64044};
       await route.fulfill({json:{messages:[voice],next:null}})
     }else if(path.endsWith('/download/note'))await route.fulfill({json:{url:'/api/note.wav'}});
@@ -2358,6 +2359,10 @@ test('recording stops a playing voice note and preview playback stays exclusive'
     else return false;
     return true
   });
+}
+
+test('recording stops a playing voice note and preview playback stays exclusive',async t=>{
+  const {page}=await voiceNoteFixture(t);
   const audio=page.locator('.audio-card audio'),toggle=page.locator('.voice-toggle');
   await toggle.click();
   await page.getByRole('button',{name:'暂停语音'}).waitFor();
@@ -2376,4 +2381,29 @@ test('recording stops a playing voice note and preview playback stays exclusive'
   await toggle.click();
   assert.ok(await preview.evaluate(el=>el.paused));
   await page.click('#cancelRecord');await page.evaluate(()=>testAudio.close());
+});
+
+test('opening the call microphone silences voice notes and preserves unsent audio',async t=>{
+  const {page}=await voiceNoteFixture(t);
+  await page.locator('.voice-toggle').click();
+  await page.getByRole('button',{name:'暂停语音'}).waitFor();
+  await startPendingVideoCall(page);
+  assert.ok(await page.locator('.audio-card audio').evaluate(el=>el.paused));
+  await page.click('#hangup');
+  await page.evaluate(()=>{window.grant();delete window.grant});
+  await page.waitForFunction(()=>window.track.readyState==='ended');
+
+  await beginRecording(page);
+  await page.waitForFunction(()=>window.hasAudio);
+  await page.click('#stopRecord');
+  const preview=page.locator('#recordPreview');
+  await preview.waitFor();
+  const draft=await preview.getAttribute('src');
+  await preview.evaluate(el=>{el.loop=true;return el.play()});
+  await startPendingVideoCall(page);
+  assert.ok(await preview.evaluate(el=>el.paused));
+  await page.click('#hangup');
+  assert.equal(await preview.getAttribute('src'),draft);
+  await page.click('#cancelRecord');
+  await page.evaluate(()=>{window.grant();testAudio.close()})
 });
