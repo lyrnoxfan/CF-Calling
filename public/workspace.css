@@ -1081,3 +1081,29 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
  #leaveConsequence{margin-top:10px;padding:10px 12px;gap:6px;min-height:44px}
  #leaveDraft{margin-top:6px}
 }
+
+#entryError:empty{display:none}
+#entryError:not(:empty){
+ margin:10px 0 0;padding:9px 12px;line-height:1.5;overflow-wrap:anywhere;border-radius:13px;
+ background:color-mix(in srgb,var(--danger) 9%,transparent)
+}
+#entry.editing{padding:22px}
+#entry.editing::backdrop{background:var(--overlay)}
+#entry.editing :is(.entry-logo,.welcome-art){display:none}
+#editIdentity{display:flex;gap:10px;align-items:center}
+#editCode{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+#entryCancel{width:44px;height:44px;margin-left:auto;background:var(--other);color:var(--muted)}
+#entry.editing :is(#entryTitle,#entryHint){text-align:start;text-wrap:wrap}
+#entry.editing #entryTitle{font-size:21px;margin:16px 0 0}
+#entry.editing #entryHint{margin-top:5px}
+@media(max-height:480px){
+ #entry,#entry.editing{padding:14px 18px}
+ #entry .entry-logo{display:none}
+ #entry #entryTitle,#entry.editing #entryTitle{margin:0;font-size:19px}
+ #entry #entryHint,#entry.editing #entryHint{margin:4px 0}
+ #entryForm label,#entryForm .primary-action{margin-top:6px}
+ #entryForm input{min-height:44px;padding-block:9px}
+ #entryForm .primary-action{min-height:44px}
+ #entryError:not(:empty){padding:6px 10px;margin-top:5px}
+ #editIdentity{margin-bottom:3px}
+}

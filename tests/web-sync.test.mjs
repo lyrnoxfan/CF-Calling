@@ -2015,3 +2015,40 @@ test('room badges track late sends without rebuilding the focused row or exposin
   assert.equal(await page.inputValue('#messageText'),'私密草稿正文');
   assert.equal(await page.locator('#recentList .room-badge').count(),0)
 });
+
+test('editing a nickname can be cancelled, locks while saving and retries in place after a timeout',async t=>{
+  const ready=Promise.withResolvers(),release=Promise.withResolvers();
+  let saves=0;
+  const {page}=await fixture(t,async(path,route)=>{
+    if(path!=='/api/session'||route.request().method()!=='POST')return false;
+    const nickname=route.request().postDataJSON().nickname;
+    if(++saves===1){ready.resolve();await release.promise}
+    await route.fulfill({json:{id:'me',nickname}});return true
+  });
+  const open=async()=>{await page.click('#moreToggle');await page.click('#renameMore')};
+  await open();
+  await page.fill('#nickname','取消的名字');await page.click('#entryCancel');
+  await open();
+  assert.equal(await page.inputValue('#nickname'),'我');
+  assert.equal(await page.textContent('#entryTitle'),'修改昵称');
+  assert.match(await page.textContent('#editCode'),/#me/);
+  await page.fill('#nickname','新的名字');
+  await page.clock.install();
+  await page.click('#saveIdentity');await ready.promise;
+  try{
+    await page.keyboard.press('Escape');
+    assert.ok(await page.isVisible('#entry'));
+    assert.ok(await page.isDisabled('#entryCancel'));
+    assert.ok(!await page.isEditable('#nickname'));
+    await page.clock.fastForward(15001);
+    await page.getByText('保存超时，请重试').waitFor();
+    assert.ok(await page.isEnabled('#saveIdentity'));
+    assert.equal(await page.inputValue('#nickname'),'新的名字');
+    await resizeViewport(page,{width:640,height:320});
+    assert.ok(await page.locator('#entry').evaluate(dialog=>dialog.scrollHeight<=dialog.clientHeight+1));
+    await page.fill('#nickname','最终昵称');await page.click('#saveIdentity');
+    await page.locator('#entry').waitFor({state:'hidden'});
+  }finally{release.resolve()}
+  assert.equal(await page.textContent('#profileName'),'最终昵称');
+  assert.equal(saves,2)
+});

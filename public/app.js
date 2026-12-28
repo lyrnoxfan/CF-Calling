@@ -460,7 +460,7 @@ async function resync(){
 }
 function handleAuth(e){
   notice(e.message);
-  if(e.status===401){clearIdentity();if(!$('entry').open)$('entry').showModal();return}
+  if(e.status===401){clearIdentity();showEntry(e.message);return}
   const missingDirect=e.status===404&&room.startsWith('dm-');
   if(e.status!==403&&!missingDirect)return;
   // A rejected room grant must invalidate device requests as well as the socket.
@@ -873,7 +873,55 @@ function closeDrawer(){
   $('menuToggle').setAttribute('aria-expanded','false');$('menuToggle').setAttribute('aria-label','打开导航菜单');
 }
 $('count').onclick=()=>{const bar=document.querySelector('.memberbar'),open=bar.classList.toggle('members-open');$('count').setAttribute('aria-expanded',String(open))};$('menuToggle').onclick=()=>{navigation.inbox();renderRecent();const open=document.body.classList.toggle('drawer-open');$('menuToggle').setAttribute('aria-expanded',String(open));$('menuToggle').setAttribute('aria-label',open?'关闭导航菜单':'打开导航菜单')};$('drawerBackdrop').onclick=closeDrawer;$('newRoom').onclick=()=>{closeDrawer();showRoomPrompt('create')};$('lobby').onclick=()=>{closeDrawer();switchRoom('lobby')};
-$('rename').onclick=()=>{closeDrawer();$('entry').showModal()};$('entryForm').onsubmit=async ev=>{ev.preventDefault();ev.submitter.disabled=true;try{self=await api('/api/session',{method:'POST',body:JSON.stringify({nickname:$('nickname').value})});localStorage.setItem('chat-nickname',self.nickname);identity();$('entry').close();await enter()}catch(e){$('entryError').textContent=e.message}finally{ev.submitter.disabled=false}};
+const welcomeTitle=$('entryTitle').textContent,welcomeHint=$('entryHint').textContent;
+let identityRequest;
+function identityBusy(busy){
+  $('entryForm').setAttribute('aria-busy',String(busy));
+  $('nickname').readOnly=busy;
+  $('entryCancel').disabled=$('saveIdentity').disabled=busy;
+  $('saveIdentity').textContent=busy?'正在保存…':self?'保存昵称':'进入聊天'
+}
+function showEntry(error=''){
+  identityRequest?.abort();identityRequest=null;
+  const dialog=$('entry'),editing=!!self;
+  dialog.classList.toggle('editing',editing);
+  $('editIdentity').hidden=!editing;
+  $('editCode').textContent=editing?$('profileId').textContent:'';
+  $('editInitial').textContent=editing?avatarInitial(self.nickname):'';
+  $('editInitial').style.backgroundColor=editing?avatarColor(self.id):'';
+  $('entryTitle').textContent=editing?'修改昵称':welcomeTitle;
+  $('entryHint').textContent=editing?'历史消息仍会显示原昵称。':welcomeHint;
+  $('nickname').value=self?.nickname||localStorage.getItem('chat-nickname')||'';
+  $('entryError').textContent=error;
+  identityBusy(false);
+  if(!dialog.open)dialog.showModal();
+  if(editing){$('nickname').focus();$('nickname').select()}
+}
+$('rename').onclick=()=>{closeDrawer();showEntry()};
+$('entryCancel').onclick=()=>{if(self&&!identityRequest)$('entry').close()};
+$('nickname').oninput=()=>{$('entryError').textContent=''};
+$('entryForm').onsubmit=async ev=>{
+  ev.preventDefault();
+  if(identityRequest)return;
+  const nickname=$('nickname').value.trim();
+  if(!nickname){$('entryError').textContent='请输入昵称';$('nickname').focus();return}
+  const request=identityRequest=new AbortController();
+  const timeout=setTimeout(()=>request.abort(),15000);
+  $('entryError').textContent='';identityBusy(true);
+  try{
+    const result=await api('/api/session',{method:'POST',body:JSON.stringify({nickname}),signal:request.signal});
+    if(identityRequest!==request)return;
+    self=result;localStorage.setItem('chat-nickname',self.nickname);
+    identity();$('entry').close()
+  }catch(e){
+    if(identityRequest===request)$('entryError').textContent=request.signal.aborted?'保存超时，请重试':e.message;
+    return
+  }finally{
+    clearTimeout(timeout);
+    if(identityRequest===request){identityRequest=null;identityBusy(false)}
+  }
+  await enter()
+};
 $('share').onclick=async()=>{$('roomMore').hidden=true;$('moreToggle').setAttribute('aria-expanded','false');try{await navigator.clipboard.writeText(location.href);notice('会话链接已复制。私人群聊仍需口令。')}catch{notice('复制失败，请复制地址栏中的链接')}};
 $('retryHistory').onclick=()=>{if(!syncRequest)resync()};
 $('older').onclick=()=>history();
@@ -1333,9 +1381,14 @@ $('emojiPicker').onkeydown=event=>{
 document.addEventListener('pointerdown',ev=>{if(!$('messageMenu').contains(ev.target)&&!ev.target.closest('.bubble'))closeMessageMenu();if(!ev.target.closest('#roomMore,#moreToggle')){$('roomMore').hidden=true;$('moreToggle').setAttribute('aria-expanded','false')}if(!ev.target.closest('#emojiPicker,#emojiToggle')){$('emojiPicker').hidden=true;$('emojiToggle').setAttribute('aria-expanded','false')}});
 document.querySelector('.fileButton').onkeydown=ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();$('file').click()}};
 document.addEventListener('keydown',ev=>{if(ev.key==='Escape'){closeMessageMenu();$('roomMore').hidden=true;$('moreToggle').setAttribute('aria-expanded','false');$('emojiPicker').hidden=true;$('emojiToggle').setAttribute('aria-expanded','false');closeDrawer();document.querySelector('.memberbar').classList.remove('members-open');$('count').setAttribute('aria-expanded','false')}});
-$('messageText').oninput();$('connection').className='connection connecting';(async()=>{try{self=await api('/api/session');identity();await enter()}catch(e){$('nickname').value=localStorage.getItem('chat-nickname')||'';$('entry').showModal();if(e.status!==401)notice(e.message)}})();
-
-$('entry').addEventListener('cancel',event=>{if(!self)event.preventDefault()});
+$('messageText').oninput();$('connection').className='connection connecting';
+(async()=>{
+  try{
+    self=await api('/api/session',{signal:AbortSignal.timeout(15000)});
+    identity();await enter()
+  }catch(e){showEntry(e.status===401?'':'未能恢复会话，请检查网络后重试')}
+})();
+$('entry').addEventListener('cancel',event=>{if(!self||identityRequest)event.preventDefault()});
 $('renameMobile').onclick=()=> $('rename').click();
 
 function syncViewport(){const viewport=window.visualViewport;const root=document.documentElement;root.style.setProperty('--app-height',`${viewport?.height||window.innerHeight}px`);root.style.setProperty('--viewport-top',`${viewport?.offsetTop||0}px`);root.style.setProperty('--header-height',`${document.querySelector('.topbar').getBoundingClientRect().height}px`)}
