@@ -131,9 +131,6 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
 #messageText{background:transparent}
 #notice:empty{display:none}
 #notice{pointer-events:none;box-shadow:var(--shadow);background:var(--ink);color:var(--surface)}
-#callTarget{display:flex;align-items:center;background:var(--soft);color:var(--green);font-size:13px;gap:12px;padding:5px var(--gutter)}
-#callTarget span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#clearTarget{background:none;padding:4px;min-height:36px}
 .modal-dialog{border-radius:28px;box-shadow:0 22px 84px #0d272e30,0 4px 12px #0d272e0a}
 .modal-dialog::backdrop{background:var(--overlay);backdrop-filter:blur(7px)}
 .modal-dialog input,.modal-dialog button{border-radius:var(--radius-control)}
@@ -438,7 +435,20 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
 .modal-dialog h2{letter-spacing:0}
 .popover,.members-list{box-shadow:var(--shadow);border-radius:20px}
 .modal-dialog input:focus-visible{border-color:var(--focus);outline:3px solid #00a59018;outline-offset:0}
-#callTarget{margin:8px 12px 0;border-radius:16px;padding:4px 14px}
+#callTarget{
+ display:flex;align-items:center;flex:none;gap:8px;margin:8px 12px 0;padding:2px 4px 2px 14px;
+ border-radius:16px;background:var(--soft);color:var(--green);font-size:13px
+}
+#callTarget>span,#targetCode{flex:none}
+#targetName{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--ink);font-size:14px;font-weight:600}
+#targetCode{font-size:12px;font-variant-numeric:tabular-nums}
+#clearTarget{
+ display:flex;align-items:center;justify-content:center;gap:5px;margin-left:auto;flex:none;
+ min-width:44px;min-height:44px;padding:6px 12px;border-radius:13px;
+ background:none;color:var(--green);font-size:13px
+}
+#clearTarget:is(:hover,:focus-visible){background:var(--surface)}
+@media(max-width:480px){#clearTarget span{display:none}}
 @media(min-width:900px){
   .top-actions{background:var(--other);padding:4px;border-radius:19px;gap:2px}
   .top-actions .icon-button:hover{background:var(--surface)}

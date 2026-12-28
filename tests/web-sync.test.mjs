@@ -1866,3 +1866,31 @@ test('an outgoing dial can be cancelled before the server returns its call id',a
     assert.ok(!requests.some(path=>path.endsWith('/call-join')))
   }finally{release.resolve()}
 });
+
+test('the selected call target keeps its ID visible and clears on departure',async t=>{
+  const {page,sockets}=await fixture(t);
+  const peers=['12345678abc','87654321abc'].map(id=>({id,nickname:'同名成员'.repeat(6)}));
+  const presence=members=>sockets[0].send(JSON.stringify({type:'presence',count:members.length,members,livePeers:[]}));
+  presence(peers);
+  const select=async()=>{
+    await page.click('#count');await page.locator('#members button').last().click();
+    await page.locator('#callTarget').waitFor()
+  };
+  await select();
+  assert.equal(await page.textContent('#targetCode'),'#87654321');
+  for(const viewport of [{width:320,height:640},{width:640,height:320},{width:1280,height:800}]){
+    await resizeViewport(page,viewport);
+    assert.ok(await page.locator('#callTarget').evaluate(el=>{
+      const rect=id=>el.querySelector(id).getBoundingClientRect();
+      return el.scrollWidth<=el.clientWidth&&rect('#targetName').width>=50&&
+        rect('#targetName').right<=rect('#targetCode').left&&rect('#targetCode').right<=rect('#clearTarget').left&&
+        rect('#clearTarget').width>=44&&rect('#clearTarget').height>=44
+    }))
+  }
+  await page.click('#clearTarget');
+  assert.ok(await page.locator('#count').evaluate(el=>el===document.activeElement));
+  await select();presence(peers.slice(0,1));
+  await page.locator('#callTarget').waitFor({state:'hidden'});
+  assert.equal(await page.textContent('#targetCode'),'');
+  assert.equal(await page.textContent('#targetName'),'')
+});

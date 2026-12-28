@@ -99,7 +99,15 @@
         </div>
         <section class="memberbar" aria-label="在线成员"><div id="members" class="members-list"></div></section>
       </header>
-      <div id="callTarget" hidden><span></span><button id="clearTarget" type="button">取消选择</button></div>
+      <div id="callTarget" hidden>
+        <span>仅呼叫</span>
+        <bdi id="targetName"></bdi>
+        <small id="targetCode"></small>
+        <button id="clearTarget" type="button" aria-label="取消选择" title="取消选择">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          <span>取消选择</span>
+        </button>
+      </div>
       <div id="notice" role="status" aria-live="polite"></div>
       <section id="liveDock" aria-label="正在进行的实时协作" hidden>
         <button id="liveRestore" type="button" aria-controls="liveDialog" title="展开详情">

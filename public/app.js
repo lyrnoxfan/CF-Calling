@@ -471,7 +471,7 @@ function disconnect(){
   entryRequest?.abort();syncRequest?.abort();olderRequest?.abort();
   entryRequest=syncRequest=olderRequest=null;pendingDeletes.clear();olderStatus('idle');historyStatus();
   if(ws){const old=ws;ws=null;old.close()}
-  live.reset();resetTyping();selected=null;online=[];$('dialDialog').close();$('callTarget').hidden=true;$('members').replaceChildren();$('count').textContent='在线人数未知';
+  live.reset();resetTyping();selected=null;online=[];$('dialDialog').close();showTarget(null);$('members').replaceChildren();$('count').textContent='在线人数未知';
   status('disconnected','已断开连接')
 }
 function showOffline(){disconnect();if(!loaded)historyStatus('offline');status('disconnected','网络已离线，等待恢复…')}
@@ -536,12 +536,16 @@ function connect(){
   socket.onerror=()=>{if(ws===socket)status('disconnected','网络连接失败，等待重试…')}
 }
 let online=[];
+function showTarget(target){
+  $('callTarget').hidden=!target;
+  $('targetName').textContent=target?target.nickname||'匿名用户':'';
+  $('targetCode').textContent=target?'#'+target.id.slice(0,8):''
+}
 function renderMembers(members){
   online=members;
   const target=members.find(m=>m.id===selected);
   if(!target)selected=null;
-  $('callTarget').hidden=!target;
-  if(target)$('callTarget').querySelector('span').textContent='仅呼叫 '+identityLabel(target.nickname,target.id);
+  showTarget(target);
   if($('dialDialog').open)drawPeople();
   const list=$('members'),active=list.contains(document.activeElement)?document.activeElement.dataset.peer:null;
   const rows=members.map(m=>{
@@ -1084,7 +1088,9 @@ $('dialDialog').addEventListener('close',()=>{
 });
 $('cancelDial').onclick=()=>$('dialDialog').close();
 $('groupDial').onclick=()=>{$('dialDialog').close();call.start(dialKind,null)};
-$('clearTarget').onclick=()=>{selected=null;renderMembers(online)};
+$('clearTarget').onclick=()=>{
+  selected=null;renderMembers(online);$('count').focus({preventScroll:true})
+};
 $('audioCall').onclick=()=>dial('audio');$('videoCall').onclick=()=>dial('video');
 window.addEventListener('pagehide',()=>{call.unload();cancelRecording();uploadTask?.xhr?.abort();disconnect()});
 function resume(){if(self&&!ws&&!entryRequest&&!$('entry').open&&!$('private').open)enter()}
