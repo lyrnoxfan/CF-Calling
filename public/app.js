@@ -913,12 +913,16 @@ $('entryForm').onsubmit=async ev=>{
   const timeout=setTimeout(()=>request.abort(),15000);
   $('entryError').textContent='';identityBusy(true);
   try{
-    const result=await api('/api/session',{method:'POST',body:JSON.stringify({nickname}),signal:request.signal});
+    const path=self?'/api/session/nickname':'/api/session';
+    const result=await api(path,{method:'POST',body:JSON.stringify({nickname,sessionId:self?.id}),signal:request.signal});
     if(identityRequest!==request)return;
     self=result;localStorage.setItem('chat-nickname',self.nickname);
     identity();$('entry').close()
   }catch(e){
-    if(identityRequest===request)$('entryError').textContent=request.signal.aborted?'保存超时，请重试':e.message;
+    if(identityRequest!==request)return;
+    if(self&&e.status===401){handleAuth(e);return}
+    if(self&&e.status===409){clearIdentity();location.reload();return}
+    $('entryError').textContent=request.signal.aborted?'保存超时，请重试':e.message;
     return
   }finally{
     clearTimeout(timeout);

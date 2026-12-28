@@ -308,6 +308,7 @@ pnpm exec wrangler deploy
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | `POST` | `/api/session` | 匿名登录或更新昵称 |
+| `POST` | `/api/session/nickname` | 核对当前会话编号后修改昵称，会话失效时要求重新登录 |
 | `GET` | `/api/session` | 获取当前会话、账号信息与能力限制 |
 | `POST` | `/api/auth/register` | 注册账号 |
 | `POST` | `/api/auth/login` | 账号密码登录 |

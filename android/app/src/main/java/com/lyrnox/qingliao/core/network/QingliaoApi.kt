@@ -11,6 +11,8 @@ interface QingliaoApi {
 
     suspend fun getSession(): ApiSession?
     suspend fun createSession(nickname: String): ApiSession
+    suspend fun updateNickname(sessionId: String, nickname: String): ApiSession =
+        throw ApiException(0, "当前环境不支持修改昵称", ApiErrorKind.BAD_REQUEST)
     suspend fun createRoom(name: String, password: String): ApiRoom
     suspend fun createRoomWithId(name: String, password: String, roomId: String): ApiRoom = createRoom(name, password)
     suspend fun registerAccount(username: String, password: String, nickname: String): ApiSession =

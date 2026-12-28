@@ -173,6 +173,11 @@ class ApiClient(
         }
     }
 
+    override suspend fun updateNickname(sessionId: String, nickname: String): ApiSession {
+        val body = JSONObject().put("sessionId", sessionId).put("nickname", nickname)
+        return ApiParser.parseSession(executeJson("POST", "/api/session/nickname", body))
+    }
+
     override suspend fun createSession(nickname: String): ApiSession {
         val j = executeJson("POST", "/api/session", JSONObject().put("nickname", nickname))
         return ApiParser.parseSession(j)

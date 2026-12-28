@@ -276,3 +276,19 @@ test('direct contact request, acceptance, messaging, reload and isolation from a
   assert.ok(denied);assert.deepEqual(errors,[]);
  }finally{await Promise.all(contexts.map(ctx=>ctx.close()))}
 });
+
+
+test('editing a nickname requires the displayed session and never creates a new identity',async()=>{
+ const endpoint='/api/session/nickname';
+ const current=(await api(pa,'/api/session')).body;
+ const other=(await api(pb,'/api/session')).body;
+ const missing=await fetch(base+endpoint,{method:'POST',headers:{Origin:base,'Content-Type':'application/json'},
+   body:JSON.stringify({nickname:'改名',sessionId:current.id})});
+ assert.equal(missing.status,401);
+ assert.equal(missing.headers.get('set-cookie'),null);
+ assert.equal((await api(pb,endpoint,'POST',{nickname:'改名',sessionId:current.id})).status,409);
+ assert.equal((await api(pb,'/api/session')).body.nickname,other.nickname);
+ const saved=await api(pa,endpoint,'POST',{nickname:'新昵称',sessionId:current.id});
+ assert.equal(saved.status,200);assert.equal(saved.body.id,current.id);
+ assert.equal((await api(pa,'/api/session')).body.nickname,'新昵称')
+});

@@ -46,6 +46,11 @@ class AuthRepositoryTest {
         override val events = MutableSharedFlow<ApiEvent>(extraBufferCapacity = 8)
         var getSessionResult: suspend () -> ApiSession? = { null }
         var createSessionResult: suspend (String) -> ApiSession = { ApiSession("new-id", it) }
+        var editSessionId: String? = null
+        override suspend fun updateNickname(sessionId: String, nickname: String): ApiSession {
+            editSessionId = sessionId
+            return createSessionResult(nickname)
+        }
         var getSessionCalls = 0
         var createSessionCalls = 0
         val createNicknames = mutableListOf<String>()
@@ -200,6 +205,26 @@ class AuthRepositoryTest {
         assertEquals("sid-9", prefs.identity())
         assertFalse(prefs.explicitSignOut())
         assertEquals(AuthState.SignedIn(com.lyrnox.qingliao.data.model.SessionProfile("sid-9", "Alice")), repo.authState.value)
+    }
+
+    @Test
+    fun editingNicknameCannotCreateOrAdoptAnotherSession() = runTest {
+        val repo = AuthRepository(api, prefs, backgroundScope)
+        assertTrue(repo.changeNickname("未登录").isFailure)
+        assertNull(api.editSessionId)
+        prefs.setNickname("原名")
+        prefs.markSignedIn()
+        api.getSessionResult = { ApiSession("sid-1", "原名") }
+        repo.restore()
+        api.createSessionResult = { ApiSession("sid-2", it) }
+        assertTrue(repo.changeNickname("新名").isFailure)
+        assertEquals("sid-1", api.editSessionId)
+        assertEquals("sid-1", prefs.identity())
+        assertEquals("原名", prefs.nickname())
+        api.createSessionResult = { ApiSession("sid-1", it) }
+        assertTrue(repo.changeNickname("新名").isSuccess)
+        assertEquals("新名", prefs.nickname())
+        assertEquals(0, api.createSessionCalls)
     }
 
     @Test

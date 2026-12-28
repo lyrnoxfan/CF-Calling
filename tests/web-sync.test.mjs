@@ -2020,7 +2020,8 @@ test('editing a nickname can be cancelled, locks while saving and retries in pla
   const ready=Promise.withResolvers(),release=Promise.withResolvers();
   let saves=0;
   const {page}=await fixture(t,async(path,route)=>{
-    if(path!=='/api/session'||route.request().method()!=='POST')return false;
+    if(path!=='/api/session/nickname'||route.request().method()!=='POST')return false;
+    assert.equal(route.request().postDataJSON().sessionId,'me');
     const nickname=route.request().postDataJSON().nickname;
     if(++saves===1){ready.resolve();await release.promise}
     await route.fulfill({json:{id:'me',nickname}});return true
@@ -2113,4 +2114,22 @@ test('a timed-out search keeps the query for retry and clears feedback when edit
     await page.fill('#searchInput','别的地点');
     assert.ok(!await page.isVisible('#searchEmpty'))
   }finally{release.resolve()}
+});
+
+
+test('an expired nickname edit clears the old identity and never submits a new login',async t=>{
+  const {page,requests}=await fixture(t,async(path,route)=>{
+    if(path!=='/api/session/nickname')return false;
+    await route.fulfill({status:401,json:{error:'请重新登录'}});return true
+  });
+  await page.getByText('历史-lobby').waitFor();
+  await page.fill('#messageText','上一位的草稿');
+  await page.click('#renameMobile');await page.fill('#nickname','新昵称');
+  await page.click('#saveIdentity');await page.getByText('请重新登录',{exact:true}).first().waitFor({state:'attached'});
+  assert.equal(await page.textContent('#entryError'),'请重新登录');
+  assert.equal(await page.textContent('#saveIdentity'),'进入聊天');
+  assert.ok(!await page.isVisible('#editIdentity'));
+  assert.equal(await page.inputValue('#messageText'),'');
+  assert.equal(await page.locator('#messageList .message').count(),0);
+  assert.equal(requests.filter(p=>p==='/api/session').length,1)
 });

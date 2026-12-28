@@ -51,8 +51,15 @@ export default {
    need(env.APP_SECRET?.length>=32,503,'服务端安全密钥尚未配置');
    if(req.method!=='GET'||req.headers.get('upgrade')==='websocket')origin(req);
    const ip=req.headers.get('cf-connecting-ip')||'local';
-   if(p==='/api/session'&&req.method==='POST'){
-     await rate(env,'session:'+ip,30,3600000);const b=await body(req);const nickname=normalizeNickname(text(b.nickname,LIMITS.nickname));need(nickname.length>=1,400,'昵称不能为空');let s:Session|null=null;try{s=await session(req,env)}catch{}
+   if((p==='/api/session'||p==='/api/session/nickname')&&req.method==='POST'){
+     await rate(env,'session:'+ip,30,3600000);
+     const b=await body(req);
+     const nickname=normalizeNickname(text(b.nickname,LIMITS.nickname));
+     need(nickname.length>=1,400,'昵称不能为空');
+     // Editing an existing identity must never fall back to anonymous sign-in.
+     const editing=p==='/api/session/nickname';
+     let s=editing?await session(req,env):await optionalSession(req,env);
+     if(editing)need(s&&s.id===b.sessionId,409,'登录身份已变更，请重新确认昵称');
      if(s){await env.DB.prepare('UPDATE anonymous_sessions SET nickname=? WHERE id=?').bind(nickname,s.id).run();if(s.user_id)await env.DB.prepare('UPDATE accounts SET nickname=? WHERE id=?').bind(nickname,s.user_id).run();
        await env.DB.prepare('UPDATE contact_cards SET nickname=? WHERE owner=?').bind(nickname,principal(s)).run();return json(await sessionPayload(env,{...s,nickname}))}
      const token=id()+id();s={id:id(),nickname,expires:now()+LIMITS.sessionMs};await env.DB.prepare('INSERT INTO anonymous_sessions(id,token_hash,nickname,created,expires) VALUES(?,?,?,?,?)').bind(s.id,await sha(token),nickname,now(),s.expires).run();

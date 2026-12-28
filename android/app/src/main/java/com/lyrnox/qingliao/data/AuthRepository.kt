@@ -151,7 +151,10 @@ class AuthRepository(
         return mutex.withLock {
             val previous = _authState.value
             try {
-                val session = api.createSession(normalized)
+                val id = currentSessionId()
+                check(!id.isNullOrBlank()) { "请先登录" }
+                val session = api.updateNickname(id, normalized)
+                check(session.id == id) { "登录身份已变更，请重新登录" }
                 val profile = saveSignedIn(session.id, session.nickname.ifBlank { normalized }, session.account)
                 _authState.value = AuthState.SignedIn(profile)
                 Result.success(profile)
