@@ -239,29 +239,90 @@ internal fun ChooseCallDialog(
     kind: String, title: String, members: List<ChatMember>, selfId: String,
     existing: JSONObject?, dismiss: () -> Unit, direct: Boolean = false, dial: (DialRequest) -> Unit,
 ) {
-    val video = kind == "video"
+    val colors = MaterialTheme.colorScheme
+    val currentKind = existing?.optString("kind") ?: kind
+    val video = currentKind == "video"
+    val icon = if (video) ChatIcons.Video else ChatIcons.Phone
+    val peers = members.filter { it.id.isNotBlank() && it.id != selfId }.distinctBy { it.id }
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text(if (existing != null) "已有通话" else if (video) "发起视频通话" else "发起语音通话") },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(
+                    Modifier.size(44.dp).background(colors.primaryContainer, RoundedCornerShape(16.dp)),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(icon, null, tint = colors.onPrimaryContainer) }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (existing != null) "已有通话" else if (video) "发起视频通话" else "发起语音通话",
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    Text(title, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        },
         text = {
             if (existing != null) {
-                val currentKind = existing.optString("kind")
-                val isVideo = currentKind == "video"
                 val mine = existing.isNull("target") || existing.optString("target") == selfId || existing.optString("owner") == selfId
                 if (!mine || existing.optBoolean("joined")) Text("当前会话已有通话，请稍后再试")
-                else CallRow(if (isVideo) "加入视频通话" else "加入语音通话",
-                    if (isVideo) "将使用摄像头和麦克风" else "将使用麦克风", video = isVideo) {
+                else CallRow(if (video) "加入视频通话" else "加入语音通话",
+                    if (video) "将使用摄像头和麦克风" else "将使用麦克风", video = video) {
                     dial(DialRequest(currentKind, title, callId = existing.getString("id")))
                 }
             } else {
-                LazyColumn(Modifier.heightIn(max = 380.dp)) {
-                    if (!direct) item { CallRow("多人通话", "此会话中的其他成员均可加入", video = video) { dial(DialRequest(kind, title)) } }
-                    item { Text(if (direct) "双人私聊" else "只呼叫一人", Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.labelLarge) }
-                    val peers = members.filter { it.id.isNotBlank() && it.id != selfId }.distinctBy { it.id }
-                    if (peers.isEmpty()) item { Text(if (direct) "对方目前不在线" else "暂无其他在线成员", style = MaterialTheme.typography.bodyMedium) }
+                LazyColumn(
+                    Modifier.fillMaxWidth().heightIn(max = 380.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (!direct) item {
+                        Surface(
+                            onClick = { dial(DialRequest(kind, title)) },
+                            shape = RoundedCornerShape(18.dp), color = colors.primaryContainer,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Icon(ChatIcons.Members, null, Modifier.size(32.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text("多人通话", style = MaterialTheme.typography.titleMedium)
+                                    Text("此会话中的其他成员均可加入", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (direct) "双人私聊" else "只呼叫一人", Modifier.weight(1f),
+                                style = MaterialTheme.typography.labelLarge)
+                            if (peers.isNotEmpty()) Text("${peers.size} 人可呼叫",
+                                style = MaterialTheme.typography.labelMedium, color = colors.primary)
+                        }
+                    }
+                    if (peers.isEmpty()) item {
+                        Text(
+                            if (direct) "对方目前不在线" else "暂无其他在线成员",
+                            Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(16.dp)).padding(16.dp),
+                            style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
+                        )
+                    }
                     items(peers, key = { it.id }) { person ->
-                        CallRow(person.nickname, "#" + person.id.take(8), video = video) {
-                            dial(DialRequest(kind, person.nickname, target = person.id))
+                        val name = person.nickname.ifBlank { "在线成员" }
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(colors.surface)
+                                .clickable { dial(DialRequest(kind, name, target = person.id)) }.padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Avatar(name, 38.dp)
+                            Column(Modifier.weight(1f)) {
+                                Text(name, style = MaterialTheme.typography.titleMedium, color = colors.onSurface,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("#" + person.id.take(8), style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant)
+                            }
+                            Icon(icon, null, Modifier.size(20.dp), tint = colors.primary)
                         }
                     }
                 }

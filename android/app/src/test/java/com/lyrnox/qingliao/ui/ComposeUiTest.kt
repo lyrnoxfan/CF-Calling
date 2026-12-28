@@ -316,8 +316,8 @@ class ComposeUiTest {
     @Test
     fun dialingSameNameMemberUsesOnlyTheirSession() {
         var chosen: com.lyrnox.qingliao.feature.call.DialRequest? = null
-        val people = listOf("self", "s001", "s002").map {
-            com.lyrnox.qingliao.feature.chat.ChatMember(it, "同名")
+        val people = listOf("self", "s001", "s002-extra", "s001", "").map {
+            com.lyrnox.qingliao.feature.chat.ChatMember(it, "同名".repeat(15))
         }
         composeRule.setContent {
             QingliaoTheme(darkTheme = false) {
@@ -327,8 +327,10 @@ class ComposeUiTest {
             }
         }
         composeRule.onNodeWithText("#self").assertDoesNotExist()
-        composeRule.onNodeWithText("#s002").performClick()
-        assertEquals("s002", chosen?.target)
+        composeRule.onNodeWithText("项目组").assertIsDisplayed()
+        composeRule.onNodeWithText("2 人可呼叫").assertIsDisplayed()
+        composeRule.onNodeWithText("#s002-ext").assertIsDisplayed().performClick()
+        assertEquals("s002-extra", chosen?.target)
         assertEquals("audio", chosen?.kind)
     }
 
