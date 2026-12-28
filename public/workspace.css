@@ -610,6 +610,8 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
 
 /* Keep search input in place while browsing matching messages. */
 #searchDialog{width:min(536px,calc(100% - 24px));padding:22px;overflow-y:auto}
+#searchDialog[open]{display:flex;flex-direction:column}
+#searchForm,#searchSummary{flex:none}
 .search-heading,.search-query{display:flex;align-items:center;gap:12px}
 .search-heading>div,.search-query label{min-width:0;flex:1}
 #searchTitle{margin:0;font-size:21px}
@@ -620,16 +622,22 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
 #searchDialog .search-query label:focus-within{border-color:var(--focus);box-shadow:0 0 0 3px #00a59014}
 .search-query label svg{flex:none}
 #searchInput{flex:1;min-width:0;color:var(--ink);padding:9px 9px 9px 0;outline:0;border:0;background:none;min-height:46px}
-#searchSubmit{min-height:48px;min-width:76px;border-radius:17px;font-weight:600}
+#searchSubmit{flex:none;width:auto;margin:0;min-height:48px;min-width:76px;border-radius:17px;font-weight:600}
 #searchError:empty,#searchSummary:empty,#searchResults:empty{display:none}
 #searchSummary{font-size:12px;color:var(--muted);padding:15px 4px 0}
-#searchResults{gap:6px;margin:10px -4px 0;padding:0 4px;scrollbar-width:thin;max-height:clamp(108px,calc(var(--app-height) - 236px),460px)}
+#searchResults{gap:6px;margin:10px -4px 0;padding:0 4px;scrollbar-width:thin;min-height:88px;max-height:460px}
 #searchResults .search-result{display:flex;align-items:flex-start;gap:11px;flex:none;padding:13px;border-radius:18px;background:var(--other);transition:background-color .16s,scale .18s}
 #searchResults .search-result:is(:hover,:focus-visible){background:var(--soft)}
 .search-result .person-avatar{display:grid;place-items:center;flex:none;width:39px;height:39px;border-radius:14px;color:white;font-weight:650}
 .search-match{display:grid;flex:1;min-width:0;gap:5px}
 .search-result-meta{font-size:12px}
-.search-result-meta time{font-size:11px;font-variant-numeric:tabular-nums}
+.search-result-meta time,.search-result-id{flex:none;font-size:11px;font-variant-numeric:tabular-nums}
+.search-result-id{color:var(--green)}
+@media(max-width:430px){
+ .search-result-meta:has(.search-result-id){display:grid;grid-template-columns:minmax(0,auto) 1fr;gap:1px 6px}
+ .search-result-meta:has(.search-result-id) time{grid-column:1/-1;margin:0}
+ .search-result-meta .search-result-id{justify-self:start}
+}
 .search-result-text{display:-webkit-box;margin:0;overflow:hidden;font-size:14px;line-height:1.55;-webkit-line-clamp:3;-webkit-box-orient:vertical}
 .search-result-kind{display:inline-block;margin-inline-end:6px;padding:1px 7px;border-radius:7px;color:var(--green);font-size:11px;font-weight:600;background:var(--surface)}
 .search-result-text mark{color:var(--ink);background:var(--mine);border-radius:4px;padding:1px 2px;font-weight:600}
@@ -661,7 +669,6 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
  #searchTitle{font-size:18px}
  .search-query{margin-top:6px}
  #searchSummary{padding-top:7px}
- #searchResults{max-height:max(95px,calc(var(--app-height) - 188px))}
 }
 @media(prefers-reduced-motion:no-preference){
  #searchResults:not(:empty),#searchEmpty:not([hidden]){animation:surface-enter .2s var(--ease-out)}

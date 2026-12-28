@@ -780,9 +780,11 @@ function renderSearchResults(results,query){
     const info=newEl('span','search-match'),meta=newEl('span','search-result-meta');
     const stamp=newEl('time','',dayLabel(r.created)+' '+time(r.created));
     stamp.dateTime=new Date(r.created).toISOString();
-    const author=newEl('span','search-result-name',r.mine?'我':identityLabel(r.nickname,r.authorId));
+    const author=newEl('span','search-result-name',r.mine?'我':r.nickname||'匿名用户');
     author.dir='auto';author.title=identityLabel(r.nickname,r.authorId);
-    meta.append(author,stamp);
+    meta.append(author);
+    if(!r.mine&&r.authorId)meta.append(newEl('span','search-result-id','#'+r.authorId.slice(0,8)));
+    meta.append(stamp);
     const body=newEl('span','search-result-text');
     if(r.kind!=='text')body.append(newEl('span','search-result-kind',searchKind[r.kind]||'媒体'));
     const snippet=newEl('bdi','');

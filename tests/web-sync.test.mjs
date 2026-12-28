@@ -1712,3 +1712,34 @@ test('delete confirmation locks a pending message, offers inline retry and follo
   await page.waitForFunction(()=>!document.getElementById('deletePreview').textContent);
   assert.equal(attempts,2)
 });
+
+test('search keeps the keyword editable and namesake IDs readable beside long dates',async t=>{
+  const {page}=await fixture(t,async(path,route)=>{
+    if(!path.endsWith('/search'))return false;
+    const results=Array.from({length:9},(_,i)=>({
+      ...message('r'+i,null),snippet:'确认项目资料',nickname:'重名的同事'.repeat(5),
+      authorId:'1234567'+i+'abcdef',created:new Date(2020,10,28,15,38).getTime()
+    }));
+    await route.fulfill({json:{results}});return true
+  });
+  await page.click('#moreToggle');await page.click('#searchMenu');
+  const input=page.locator('#searchInput');
+  assert.ok((await input.boundingBox()).width>=108);
+  await input.click();await page.keyboard.type('test');await page.click('#searchSubmit');
+  await page.locator('.search-result').first().waitFor();
+  for(const viewport of [{width:320,height:640},{width:640,height:320},{width:1280,height:800}]){
+    await page.setViewportSize(viewport);
+    await page.waitForFunction(()=>{
+      const dialog=document.getElementById('searchDialog'),list=document.getElementById('searchResults');
+      return dialog.scrollHeight<=dialog.clientHeight+1&&list.scrollHeight>list.clientHeight
+    });
+    assert.ok(await page.evaluate(()=>{
+      const bounds=el=>el.getBoundingClientRect();
+      const input=bounds(document.getElementById('searchInput')),submit=bounds(document.getElementById('searchSubmit'));
+      const row=document.querySelector('.search-result'),id=row.querySelector('.search-result-id'),stamp=row.querySelector('time');
+      return input.width>=108&&input.right<submit.left&&input.top>=submit.top&&input.bottom<=submit.bottom&&
+        id.textContent==='#12345670'&&id.scrollWidth<=id.clientWidth&&(bounds(id).right<=bounds(stamp).left||bounds(id).bottom<=bounds(stamp).top)&&
+        bounds(stamp).right<=bounds(row).right&&row.scrollWidth<=row.clientWidth
+    }))
+  }
+});
