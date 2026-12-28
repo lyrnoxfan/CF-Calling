@@ -275,7 +275,7 @@ class AuthRepositoryTest {
         assertEquals("请填写昵称", AuthRepository.validateNickname(""))
         assertEquals("昵称最多 32 个字符", AuthRepository.validateNickname("a".repeat(33)))
         assertNull(AuthRepository.validateNickname("a".repeat(32)))
-        assertNull(AuthRepository.validateNickname("😀".repeat(32)))
-        assertEquals("昵称最多 32 个字符", AuthRepository.validateNickname("😀".repeat(33)))
+        assertNull(AuthRepository.validateNickname("😀".repeat(16)))
+        assertEquals("昵称最多 32 个字符", AuthRepository.validateNickname("😀".repeat(16) + "字"))
     }
 }

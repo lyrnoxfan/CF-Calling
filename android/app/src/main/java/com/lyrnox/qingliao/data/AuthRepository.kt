@@ -250,6 +250,9 @@ class AuthRepository(
     }
 
     companion object {
+        // Worker text() and HTML maxlength count UTF-16 units, including both halves of emoji.
+        const val MAX_NICKNAME_LENGTH = 32
+
         fun normalizeNickname(raw: String): String = try {
             Normalizer.normalize(raw, Normalizer.Form.NFKC)
         } catch (_: Exception) {
@@ -258,7 +261,7 @@ class AuthRepository(
 
         fun validateNickname(normalized: String): String? = when {
             normalized.isEmpty() -> "请填写昵称"
-            normalized.codePointCount(0, normalized.length) > 32 -> "昵称最多 32 个字符"
+            normalized.length > MAX_NICKNAME_LENGTH -> "昵称最多 $MAX_NICKNAME_LENGTH 个字符"
             else -> null
         }
     }

@@ -11,7 +11,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
-import java.text.Normalizer
+import com.lyrnox.qingliao.data.AuthRepository
+import com.lyrnox.qingliao.data.AuthRepository.Companion.normalizeNickname
 import kotlin.coroutines.resume
 
 /** 欢迎 / 登录页的单一不可变状态。 */
@@ -62,35 +63,10 @@ class MainViewModelAuthGateway(private val vm: MainViewModel) : AuthGateway {
     }
 }
 
-/** 昵称规范化：NFKC、去零宽 / 软连字符、trim（契约 §5.4）。 */
-internal fun normalizeNickname(raw: String): String {
-    val nfkc = try {
-        Normalizer.normalize(raw, Normalizer.Form.NFKC)
-    } catch (_: Exception) {
-        raw
-    }
-    val sb = StringBuilder(nfkc.length)
-    for (ch in nfkc) {
-        if (ch == '\u200B' || ch == '\u200C' || ch == '\u200D' || ch == '\uFEFF' || ch == '\u00AD') continue
-        sb.append(ch)
-    }
-    return sb.toString().trim()
-}
+internal fun nicknameLength(raw: String): Int = normalizeNickname(raw).length
 
-internal fun nicknameLength(raw: String): Int {
-    val normalized = normalizeNickname(raw)
-    return normalized.codePointCount(0, normalized.length)
-}
-
-/** 返回用户可见错误；null 表示通过。 */
-internal fun validateNickname(raw: String): String? {
-    val normalized = normalizeNickname(raw)
-    return when {
-        normalized.isEmpty() -> "请填写昵称"
-        normalized.codePointCount(0, normalized.length) > MAX_NICKNAME_LENGTH -> "昵称最多 32 个字符"
-        else -> null
-    }
-}
+internal fun validateNickname(raw: String): String? =
+    AuthRepository.validateNickname(normalizeNickname(raw))
 
 internal fun friendlyAuthError(message: String?): String {
     val text = message?.trim().orEmpty()
@@ -102,7 +78,7 @@ internal fun friendlyAuthError(message: String?): String {
     }
 }
 
-const val MAX_NICKNAME_LENGTH = 32
+const val MAX_NICKNAME_LENGTH = AuthRepository.MAX_NICKNAME_LENGTH
 
 class AuthViewModel(
     private val gateway: AuthGateway,

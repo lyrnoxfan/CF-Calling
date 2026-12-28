@@ -15,7 +15,6 @@ import com.lyrnox.qingliao.data.model.ConversationKind
 import com.lyrnox.qingliao.data.model.Friend
 import com.lyrnox.qingliao.feature.contacts.FriendCodeUiState
 import com.lyrnox.qingliao.feature.contacts.toUserMessage
-import java.text.Normalizer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -234,7 +233,8 @@ class SettingsViewModel(
     private fun submitNickname() {
         if (local.value.nicknameSaving) return
         val raw = local.value.nicknameInput
-        val error = validateNickname(raw)
+        val normalized = AuthRepository.normalizeNickname(raw)
+        val error = AuthRepository.validateNickname(normalized)
         if (error != null) {
             local.update { it.copy(nicknameError = error) }
             return
@@ -242,7 +242,7 @@ class SettingsViewModel(
         local.update { it.copy(nicknameSaving = true, nicknameError = null) }
         viewModelScope.launch {
             try {
-                authRepository.changeNickname(normalizeNickname(raw)).fold(
+                authRepository.changeNickname(normalized).fold(
                     onSuccess = {
                         local.update {
                             it.copy(nicknameSaving = false, dialog = SettingsDialog.None, nicknameInput = "")
@@ -385,21 +385,5 @@ class SettingsViewModel(
                 SettingsViewModel(settingsRepository, authRepository, mediaRepository, chatRepository)
             }
         }
-    }
-}
-
-/** 昵称规范化：NFKC、去零宽/软连字符、trim（与契约 §5.4 一致）。 */
-internal fun normalizeNickname(raw: String): String =
-    Normalizer.normalize(raw, Normalizer.Form.NFKC)
-        .replace(Regex("[\\u200B-\\u200D\\uFEFF\\u00AD]"), "")
-        .trim()
-
-/** 返回 null 表示通过；否则返回就地错误文案。 */
-internal fun validateNickname(raw: String): String? {
-    val v = normalizeNickname(raw)
-    return when {
-        v.isEmpty() -> "请填写昵称"
-        v.length > 32 -> "昵称最多 32 个字符"
-        else -> null
     }
 }

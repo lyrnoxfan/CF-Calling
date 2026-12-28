@@ -216,9 +216,10 @@ fun AuthScreen(
                                 color = colors.onSurfaceVariant,
                                 fontSize = 11.sp,
                             )
+                            val length = nicknameLength(state.nickname)
                             Text(
-                                text = "${nicknameLength(state.nickname)}/$MAX_NICKNAME_LENGTH",
-                                color = colors.onSurfaceVariant,
+                                text = "$length/$MAX_NICKNAME_LENGTH",
+                                color = if (length > MAX_NICKNAME_LENGTH) colors.error else colors.onSurfaceVariant,
                                 fontSize = 11.sp,
                             )
                         }
