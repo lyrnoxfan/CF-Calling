@@ -34,6 +34,7 @@ import com.lyrnox.qingliao.core.ui.QingliaoTheme
 import com.lyrnox.qingliao.feature.auth.AuthEvent
 import com.lyrnox.qingliao.feature.auth.AuthScreen
 import com.lyrnox.qingliao.feature.auth.AuthUiState
+import com.lyrnox.qingliao.feature.call.CallHistoryFeedback
 import com.lyrnox.qingliao.feature.call.CallOverlay
 import com.lyrnox.qingliao.feature.call.IncomingCallDialog
 import com.lyrnox.qingliao.feature.call.ParticipantCaption
@@ -342,6 +343,28 @@ class ComposeUiTest {
         composeRule.onNodeWithText("保存中…").assertIsNotEnabled()
         composeRule.onNodeWithText("取消").assertIsNotEnabled()
         assertEquals("  Ａlice  ", input)
+    }
+
+    @Test
+    fun callHistoryDistinguishesRetryFromAnEmptyVideoFilter() {
+        var loading by mutableStateOf(false)
+        var error by mutableStateOf<String?>("读取通话记录超时")
+        var showAll = false
+        composeRule.setContent {
+            QingliaoTheme(darkTheme = false) {
+                CallHistoryFeedback(
+                    filter = 2, loading = loading, error = error, hasOtherCalls = true,
+                    onRetry = { error = null; loading = true }, onShowAll = { showAll = true },
+                )
+            }
+        }
+        composeRule.onNodeWithText("重新加载").performClick()
+        composeRule.onNodeWithText("正在读取通话记录…").assertIsDisplayed()
+        composeRule.onNodeWithText("查看全部通话").assertDoesNotExist()
+        composeRule.runOnIdle { loading = false }
+        composeRule.onNodeWithText("没有视频通话记录").assertIsDisplayed()
+        composeRule.onNodeWithText("查看全部通话").performClick()
+        composeRule.runOnIdle { assertTrue(showAll) }
     }
 
     @Test

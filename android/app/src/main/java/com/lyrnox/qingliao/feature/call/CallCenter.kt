@@ -14,7 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -25,6 +25,7 @@ import com.lyrnox.qingliao.core.network.ApiException
 import com.lyrnox.qingliao.feature.chat.ui.ChatIcons
 import com.lyrnox.qingliao.feature.chat.ChatMember
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import com.lyrnox.qingliao.core.network.CallRecord
 import java.time.LocalDate
@@ -41,13 +42,14 @@ internal fun CallCenter(onOpenConversation: (String) -> Unit) {
     var records by remember(identity) { mutableStateOf<List<CallRecord>?>(null) }
     var error by remember(identity) { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
-    var filter by remember { mutableIntStateOf(0) }
+    var filter by remember(identity) { mutableIntStateOf(0) }
     var choose by remember(identity) { mutableStateOf(false) }
     LaunchedEffect(identity, reload) {
         records = null
         error = null
         try {
-            records = app.api.recentCalls()
+            records = withTimeoutOrNull(15_000L) { app.api.recentCalls() }
+            if (records == null) error = "读取通话记录超时"
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -106,14 +108,12 @@ internal fun CallCenter(onOpenConversation: (String) -> Unit) {
                 }
             }
         }
-        if (error != null) item { Text(error.orEmpty(), color = colors.error) }
-        else if (records == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-        else if (visible.isEmpty()) item {
-            Column(Modifier.fillMaxWidth().padding(vertical = 44.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(ChatIcons.Phone, null, Modifier.size(42.dp), tint = colors.primary)
-                Spacer(Modifier.height(16.dp))
-                Text("暂无通话记录", style = MaterialTheme.typography.titleMedium)
-            }
+        if (visible.isEmpty()) item(key = "feedback") {
+            CallHistoryFeedback(
+                filter = filter, loading = records == null && error == null,
+                hasOtherCalls = !records.isNullOrEmpty(), error = error,
+                onRetry = { reload++ }, onShowAll = { filter = 0 },
+            )
         }
         if (error == null) {
             val days = visible.groupBy { Instant.ofEpochMilli(it.joined).atZone(zone).toLocalDate() }
@@ -154,6 +154,67 @@ internal fun CallCenter(onOpenConversation: (String) -> Unit) {
         },
         confirmButton = { TextButton(onClick = { choose = false }) { Text("取消") } },
     )
+}
+
+@Composable
+internal fun CallHistoryFeedback(
+    filter: Int,
+    loading: Boolean,
+    hasOtherCalls: Boolean,
+    error: String?,
+    onRetry: () -> Unit,
+    onShowAll: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val title = when {
+        loading -> "正在读取通话记录…"
+        error != null -> error
+        !hasOtherCalls -> "近 7 天没有通话"
+        filter == 2 -> "没有视频通话记录"
+        else -> "没有语音通话记录"
+    }
+    Surface(shape = RoundedCornerShape(22.dp), color = colors.surface, modifier = Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.padding(horizontal = 16.dp, vertical = 22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (loading) {
+                CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
+            } else {
+                Box(
+                    Modifier.size(48.dp).background(
+                        if (error != null) colors.errorContainer else colors.primaryContainer,
+                        RoundedCornerShape(16.dp),
+                    ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        when {
+                            error != null -> ChatIcons.Retry
+                            filter == 2 -> ChatIcons.Video
+                            else -> ChatIcons.Phone
+                        },
+                        contentDescription = null,
+                        tint = if (error != null) colors.onErrorContainer else colors.onPrimaryContainer,
+                    )
+                }
+            }
+            Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            if (!loading) {
+                when {
+                    error != null -> FilledTonalButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text("重新加载")
+                    }
+                    hasOtherCalls -> FilledTonalButton(onClick = onShowAll, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text("查看全部通话")
+                    }
+                    else -> Text("发起或加入通话后，记录会显示在这里", style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+                }
+            }
+        }
+    }
 }
 
 @Composable
