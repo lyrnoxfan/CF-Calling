@@ -954,10 +954,17 @@ async function upload(file,kind='file',duration=null){
     try{
       if(!task.url){
         paintUpload(task,'prepare','准备上传');
-        const b=await api(`/api/r/${task.room}/upload`,{method:'POST',body:JSON.stringify({
-          clientId:task.clientId,filename:file.name,size:file.size,mime:file.type||'application/octet-stream',kind,duration
-        })});
-        task.id=b.id;task.url=b.url;task.mime=b.mime
+        const controller=new AbortController();
+        const timeout=setTimeout(()=>controller.abort(),30000);
+        try{
+          const b=await api(`/api/r/${task.room}/upload`,{method:'POST',signal:controller.signal,body:JSON.stringify({
+            clientId:task.clientId,filename:file.name,size:file.size,mime:file.type||'application/octet-stream',kind,duration
+          })});
+          task.id=b.id;task.url=b.url;task.mime=b.mime
+        }catch(e){
+          if(controller.signal.aborted)throw new Error('准备上传超时，请重试');
+          throw e
+        }finally{clearTimeout(timeout)}
       }
       if(task.cancelled){
         await api(`/api/r/${task.room}/cancel-upload/${task.id}`,{method:'POST',body:'{}'});
@@ -965,11 +972,21 @@ async function upload(file,kind='file',duration=null){
       }
       if(!task.uploaded){
         paintUpload(task,'sending','正在上传',0);
+        let stallTimer;
         await new Promise((resolve,reject)=>{
           const xhr=task.xhr=new XMLHttpRequest();
+          // A large file may take minutes. Limit idle time, not total duration.
+          function progress(){
+            clearTimeout(stallTimer);
+            stallTimer=setTimeout(()=>{
+              reject(new Error('上传长时间没有进展，请重试'));
+              xhr.abort()
+            },45000)
+          }
           xhr.open('PUT',task.url);xhr.setRequestHeader('Content-Type',task.mime);
-          let previous=0;
+          let previous=0,bytes=0;
           xhr.upload.onprogress=e=>{
+            if(e.loaded>bytes){bytes=e.loaded;progress()}
             const percent=e.lengthComputable&&e.total?Math.floor(e.loaded/e.total*100):null;
             if(percent===previous)return;
             previous=percent;paintUpload(task,'sending','正在上传',percent)
@@ -982,8 +999,8 @@ async function upload(file,kind='file',duration=null){
           };
           xhr.onerror=()=>reject(new Error('上传网络失败'));
           xhr.onabort=()=>reject(new Error('上传已取消'));
-          xhr.send(file)
-        });
+          progress();xhr.send(file)
+        }).finally(()=>{clearTimeout(stallTimer);task.xhr=null});
         task.uploaded=true
       }
       if(task.cancelled)return;

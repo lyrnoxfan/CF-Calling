@@ -1935,3 +1935,47 @@ test('switching rooms explains each discarded activity and keeps the draft when 
   assert.equal(await page.inputValue('#messageText'),'留下文字');
   await page.evaluate(()=>testAudio.close())
 });
+
+test('attachment preparation and stalled PUTs time out but even small progress renews the deadline',async t=>{
+  const ids=[],ready=Promise.withResolvers(),release=Promise.withResolvers();
+  let puts=0;
+  const {page}=await fixture(t,async(path,route)=>{
+    if(path.endsWith('/upload')){
+      ids.push(route.request().postDataJSON().clientId);
+      if(ids.length===1){ready.resolve();await release.promise}
+      await route.fulfill({json:{id:'file',url:'/api/put',mime:'text/plain'}});
+    }else if(path==='/api/put'){
+      puts++;await route.fulfill({json:{}})
+    }else if(path.endsWith('/confirm-upload/file')){
+      await route.fulfill({json:{message:message('sent','已保存附件')}})
+    }else return false;
+    return true
+  });
+  await page.clock.install();
+  await page.setInputFiles('#file',{name:'notes.txt',mimeType:'text/plain',buffer:Buffer.from('hello')});
+  await ready.promise;
+  try{
+    await page.clock.fastForward(30001);
+    await page.getByText('准备上传超时，请重试').waitFor();
+  }finally{release.resolve()}
+  // Simulate a slow connection without actually sending any bytes.
+  await page.evaluate(()=>{
+    const send=XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.send=function(){
+      XMLHttpRequest.prototype.send=send;
+      window.slowUpload=this
+    }
+  });
+  await page.click('#retryUpload');
+  await page.waitForFunction(()=>window.slowUpload);
+  await page.clock.fastForward(30000);
+  await page.evaluate(()=>slowUpload.upload.dispatchEvent(new ProgressEvent('progress',{lengthComputable:true,loaded:1,total:1000})));
+  await page.clock.fastForward(30000);
+  assert.ok(!await page.isVisible('#retryUpload'));
+  await page.clock.fastForward(15001);
+  await page.getByText('上传长时间没有进展，请重试').waitFor();
+  await page.click('#retryUpload');
+  await page.locator('[data-id=sent]').waitFor();
+  assert.deepEqual(ids,[ids[0],ids[0]]);
+  assert.equal(puts,1)
+});
