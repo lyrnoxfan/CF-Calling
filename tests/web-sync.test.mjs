@@ -81,7 +81,13 @@ test('offscreen chat images request a fresh ticket only when approached',async t
   const imageLoaded=i=>page.waitForFunction(i=>document.querySelector(`img[alt="image-${i}.png"]`)?.naturalWidth>0,i);
   await imageLoaded(49);
   assert.equal(requests.filter(p=>p.includes('/download/')).length,1);
-  await page.locator('#messages').evaluate(el=>el.scrollTop=0);
+  // Make the preview resize and scroll race deterministic even on a fast CI runner.
+  await page.locator('#messages').evaluate(el=>{
+    el.querySelector('img[alt="image-49.png"]').style.minHeight='185px';
+    el.scrollTop=0;
+    el.dispatchEvent(new Event('scroll'));
+  });
+  assert.equal(await page.locator('#messages').evaluate(el=>el.scrollTop),0);
   await imageLoaded(0);
   assert.equal(requests.filter(p=>p.includes('/download/')).length,2);
 });

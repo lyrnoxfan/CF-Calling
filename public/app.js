@@ -46,6 +46,14 @@ function trackArrival(m,isNew){
 function rememberLayout(list){
   pinnedWidth=list.clientWidth;pinnedHeight=list.clientHeight;pinnedContent=list.scrollHeight
 }
+function shouldFollow(list){
+  if(!followLatest||!$('unread').hidden)return false;
+  // A late preview can resize in the same frame as a scroll toward history.
+  // A position above both the old and new bottom isn't a layout clamp.
+  const oldBottom=pinnedContent-pinnedHeight,newBottom=list.scrollHeight-list.clientHeight;
+  if(list.clientWidth===pinnedWidth&&list.scrollTop+2<Math.min(oldBottom,newBottom))followLatest=false;
+  return followLatest
+}
 function bottom(){
   const e=$('messages');
   followLatest=true;e.scrollTop=e.scrollHeight;refreshJumpButton(true);
@@ -823,7 +831,7 @@ $('messages').onscroll=()=>{
   const list=$('messages');
   // A queued scroll can see the new layout before ResizeObserver does.
   // Keep the prior bottom anchor until the new dimensions have settled.
-  if(followLatest&&$('unread').hidden&&
+  if(shouldFollow(list)&&
      (list.clientWidth!==pinnedWidth||list.clientHeight!==pinnedHeight||list.scrollHeight!==pinnedContent)){
     bottom();return
   }
@@ -836,7 +844,7 @@ $('messages').onscroll=()=>{
 // bottom edge. Preserve an explicit scroll away from the newest message.
 if('ResizeObserver' in window){
   const observer=new ResizeObserver(()=>{
-    if(followLatest&&$('unread').hidden)bottom()
+    if(shouldFollow($('messages')))bottom()
   });
   for(const id of ['messages','messageList','pending'])observer.observe($(id))
 }
