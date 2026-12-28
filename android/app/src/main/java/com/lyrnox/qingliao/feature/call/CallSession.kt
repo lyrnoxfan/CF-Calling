@@ -344,11 +344,11 @@ class CallSession(
         audioSource = source
         val aTrack = factory!!.createAudioTrack("local-audio", source)
         audioTrack = aTrack
-        microphone.attach(aTrack::setEnabled)
+        microphone.attach(aTrack::enabled) { aTrack.setEnabled(it) }
         if (kind == "video") {
             val vTrack = createCameraTrack(e)
             videoTrack = vTrack
-            camera.attach(vTrack::setEnabled)
+            camera.attach(vTrack::enabled) { vTrack.setEnabled(it) }
             listener?.onLocalVideo(vTrack, e.eglBaseContext)
         }
     }

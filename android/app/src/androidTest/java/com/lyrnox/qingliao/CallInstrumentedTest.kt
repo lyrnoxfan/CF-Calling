@@ -34,6 +34,12 @@ class CallInstrumentedTest {
     @Test fun videoOfferAndFailedPublishCleanup() = checkOffer("video")
 
     private fun checkOffer(kind: String) {
+        // The default, already-enabled path behaves differently in native WebRTC.
+        checkOffer(kind, muted = false)
+        checkOffer(kind, muted = true)
+    }
+
+    private fun checkOffer(kind: String, muted: Boolean) {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val requests = LinkedBlockingQueue<String>()
         val offers = LinkedBlockingQueue<JSONObject>()
@@ -57,15 +63,17 @@ class CallInstrumentedTest {
         } as QingliaoApi
         val session = CallSession(context, api, "local", "me", kind)
         try {
-            assertFalse(session.toggleMic())
-            if (kind == "video") assertFalse(session.toggleCamera())
+            if (muted) {
+                assertFalse(session.toggleMic())
+                if (kind == "video") assertFalse(session.toggleCamera())
+            }
             session.start()
             val failed = runBlocking {
                 withTimeout(45_000) { session.state.first { it.phase == CallPhase.FAILED } }
             }
             assertEquals("test publish rejected", failed.error)
-            assertFalse(failed.micEnabled)
-            if (kind == "video") assertFalse(failed.cameraEnabled)
+            assertEquals(!muted, failed.micEnabled)
+            if (kind == "video") assertEquals(!muted, failed.cameraEnabled)
             val offer = offers.remove()
             val sdp = offer.getJSONObject("sessionDescription").getString("sdp")
             assertTrue(sdp.contains("m=audio "))

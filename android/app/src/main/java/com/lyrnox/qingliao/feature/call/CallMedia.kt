@@ -41,10 +41,16 @@ internal class TrackControl {
     private var apply: ((Boolean) -> Boolean)? = null
 
     @Synchronized
-    fun attach(setEnabled: (Boolean) -> Boolean) {
+    fun attach(isEnabled: () -> Boolean, setEnabled: (Boolean) -> Unit) {
         check(!closed) { "通话已结束" }
-        check(setEnabled(enabled)) { "无法设置媒体轨道状态" }
-        apply = setEnabled
+        // WebRTC returns false for a no-op, including enabling a fresh track.
+        // Verify the actual state before publishing or updating the mute icon.
+        val sync: (Boolean) -> Boolean = { target ->
+            if (isEnabled() != target) setEnabled(target)
+            isEnabled() == target
+        }
+        check(sync(enabled)) { "无法设置媒体轨道状态" }
+        apply = sync
     }
 
     @Synchronized

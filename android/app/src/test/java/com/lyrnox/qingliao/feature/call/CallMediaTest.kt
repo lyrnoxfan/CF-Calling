@@ -31,11 +31,36 @@ class CallMediaTest {
         assertFalse(budget.sample(90, .01))
     }
 
+    @Test fun alreadyEnabledTracksCanStartVoiceAndVideoCalls() {
+        // WebRTC returns whether the value changed. A new track starts enabled.
+        val device = TrackControl()
+        var enabled = true
+        var writes = 0
+        device.attach({ enabled }) {
+            writes++
+            enabled = it
+        }
+        assertEquals(0, writes)
+        assertFalse(device.toggle())
+        assertFalse(enabled)
+        assertTrue(device.toggle())
+        assertTrue(enabled)
+        device.close()
+        assertFalse(enabled)
+    }
+
+    @Test fun alreadyMutedTrackAcceptsEarlyMuteWithoutWriting() {
+        val mic = TrackControl()
+        mic.toggle()
+        mic.attach({ false }) { error("already muted") }
+        mic.close()
+    }
+
     @Test fun muteBeforeTrackCreationPersistsAndHangupDisablesMedia() {
         val mic = TrackControl()
         val applied = mutableListOf<Boolean>()
         assertFalse(mic.toggle())
-        mic.attach { applied.add(it) }
+        mic.attach({ applied.lastOrNull() ?: true }) { applied.add(it) }
         assertEquals(listOf(false), applied)
         assertTrue(mic.toggle())
         mic.close()
@@ -47,19 +72,19 @@ class CallMediaTest {
     @Test fun closedCallRejectsLateCameraTrack() {
         val camera = TrackControl()
         camera.close()
-        assertThrows(IllegalStateException::class.java) { camera.attach { error("late track enabled") } }
+        assertThrows(IllegalStateException::class.java) { camera.attach({ error("late read") }) { error("late write") } }
     }
 
     @Test fun failedMuteIsNotReportedAsMuted() {
         val mic = TrackControl()
-        mic.attach { it }
+        mic.attach({ true }) { /* write ignored */ }
         assertTrue(mic.toggle())
     }
 
     @Test fun cannotPublishIfInitialMuteFails() {
         val mic = TrackControl()
         mic.toggle()
-        assertThrows(IllegalStateException::class.java) { mic.attach { false } }
+        assertThrows(IllegalStateException::class.java) { mic.attach({ true }) { /* write ignored */ } }
     }
 
     @Test fun memberRejoiningSameCallGetsNewSubscription() = runTest {
