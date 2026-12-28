@@ -27,6 +27,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.lyrnox.qingliao.Conversation
 import com.lyrnox.qingliao.core.notification.QuietHours
+import com.lyrnox.qingliao.feature.settings.NicknameDialog
 import com.lyrnox.qingliao.feature.settings.QuietHoursSettings
 import com.lyrnox.qingliao.HomeTab
 import com.lyrnox.qingliao.core.ui.QingliaoTheme
@@ -311,6 +312,36 @@ class ComposeUiTest {
         assertFalse(accepted)
         composeRule.onNodeWithText("接听").assertIsDisplayed().performClick()
         assertTrue(accepted)
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h600dp")
+    fun nicknameEditorKeepsIdentityAndDraftWhileRetrying() {
+        var input by mutableStateOf("😀".repeat(16) + "字")
+        var error by mutableStateOf<String?>(null)
+        var saving by mutableStateOf(false)
+        composeRule.setContent {
+            QingliaoTheme(darkTheme = true) {
+                NicknameDialog(
+                    current = "当前昵称".repeat(8), shortId = "1234abcd",
+                    input = input, error = error, saving = saving,
+                    onInput = { input = it }, onSave = { saving = true }, onDismiss = {},
+                )
+            }
+        }
+        composeRule.onNodeWithText("ID #1234abcd").assertIsDisplayed()
+        composeRule.onNodeWithText("33/32").assertIsDisplayed()
+        composeRule.onNodeWithText("保存").assertIsNotEnabled()
+        composeRule.runOnIdle {
+            input = "  Ａlice  "
+            error = "网络异常"
+        }
+        composeRule.onNodeWithText("5/32").assertIsDisplayed()
+        composeRule.onNodeWithText("网络异常").assertIsDisplayed()
+        composeRule.onNodeWithText("重试").performClick()
+        composeRule.onNodeWithText("保存中…").assertIsNotEnabled()
+        composeRule.onNodeWithText("取消").assertIsNotEnabled()
+        assertEquals("  Ａlice  ", input)
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.lyrnox.qingliao.feature.settings
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,7 +15,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -24,10 +29,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lyrnox.qingliao.BuildConfig
+import com.lyrnox.qingliao.core.ui.Avatar
+import com.lyrnox.qingliao.data.AuthRepository
 import com.lyrnox.qingliao.data.model.Conversation
 import com.lyrnox.qingliao.data.model.ConversationKind
 import com.lyrnox.qingliao.feature.contacts.InitialAvatar
@@ -37,6 +45,8 @@ import java.util.Locale
 
 @Composable
 internal fun NicknameDialog(
+    current: String,
+    shortId: String,
     input: String,
     error: String?,
     saving: Boolean,
@@ -44,40 +54,68 @@ internal fun NicknameDialog(
     onSave: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
+    val normalized = AuthRepository.normalizeNickname(input)
+    val validation = AuthRepository.validateNickname(normalized)
+    val canSave = !saving && validation == null && normalized != current
+    val feedback = validation ?: error
     AlertDialog(
         onDismissRequest = { if (!saving) onDismiss() },
-        title = { Text("修改昵称") },
+        title = { Text("修改昵称", style = MaterialTheme.typography.titleLarge) },
         text = {
-            Column(Modifier.fillMaxWidth()) {
-                Text(
-                    "昵称会作为你在房间里的显示名，长度 1–32 个字符，可以重名。",
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    lineHeight = 19.sp,
-                )
-                Spacer(Modifier.height(10.dp))
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().background(colors.primaryContainer, RoundedCornerShape(18.dp)).padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Avatar(current, 42.dp, useUserAvatar = true)
+                    Column(Modifier.weight(1f)) {
+                        Text(current, style = MaterialTheme.typography.titleMedium, color = colors.onPrimaryContainer,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("ID #$shortId", style = MaterialTheme.typography.labelMedium, color = colors.onPrimaryContainer)
+                    }
+                }
                 OutlinedTextField(
                     value = input,
                     onValueChange = onInput,
                     singleLine = true,
                     enabled = !saving,
-                    label = { Text("昵称") },
-                    isError = error != null,
-                    supportingText = error?.let { { Text(it) } },
+                    label = { Text("新昵称") },
+                    isError = feedback != null,
+                    supportingText = {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(feedback ?: "昵称可重名，请核对编号", Modifier.weight(1f))
+                            Text("${normalized.length}/${AuthRepository.MAX_NICKNAME_LENGTH}")
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { if (canSave) onSave() }),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth().testTag("settings_nickname_input"),
                 )
             }
         },
         confirmButton = {
-            TextButton(
+            Button(
                 onClick = onSave,
-                enabled = !saving,
-                modifier = Modifier.testTag("settings_nickname_save"),
-            ) { Text(if (saving) "保存中…" else "保存") }
+                enabled = canSave,
+                modifier = Modifier.heightIn(min = 48.dp).testTag("settings_nickname_save"),
+            ) {
+                if (saving) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(if (saving) "保存中…" else if (error != null && canSave) "重试" else "保存")
+            }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !saving) { Text("取消") }
+            TextButton(onClick = onDismiss, enabled = !saving, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("取消")
+            }
         },
     )
 }

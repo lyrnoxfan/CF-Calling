@@ -562,6 +562,8 @@ private fun SettingsDialogsHost(
     when (state.dialog) {
         SettingsDialog.None -> Unit
         SettingsDialog.Nickname -> NicknameDialog(
+            current = state.nickname,
+            shortId = state.shortId,
             input = state.nicknameInput,
             error = state.nicknameError,
             saving = state.nicknameSaving,
