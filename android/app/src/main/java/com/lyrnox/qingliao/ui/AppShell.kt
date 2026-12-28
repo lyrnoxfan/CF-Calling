@@ -993,6 +993,7 @@ private fun RepositoryChatPane(
                 message = message,
                 fallbackRoomId = roomId,
                 voiceController = voiceController,
+                recording = recording,
             )
         },
         onAttachClick = { showAttachMenu = true },
@@ -1201,6 +1202,7 @@ private fun ChatMediaContent(
     message: ChatUiMessage,
     fallbackRoomId: String,
     voiceController: VoicePlaybackController,
+    recording: Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
     val tint = when {
@@ -1230,6 +1232,7 @@ private fun ChatMediaContent(
     when (message.kind) {
         "audio" -> VoiceMessageButton(
             controller = voiceController,
+            recording = recording,
             roomId = room,
             messageId = message.id,
             durationSeconds = message.duration,

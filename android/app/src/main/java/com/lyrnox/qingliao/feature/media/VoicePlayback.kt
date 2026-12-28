@@ -36,6 +36,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -609,6 +610,7 @@ fun VoiceMessageButton(
     durationSeconds: Double,
     modifier: Modifier = Modifier,
     tint: Color = LocalContentColor.current,
+    recording: Boolean = false,
 ) {
     val state by controller.state.collectAsState()
     val hintMs = (durationSeconds * 1000.0).toLong().coerceAtLeast(0L)
@@ -617,6 +619,7 @@ fun VoiceMessageButton(
         hintMs = hintMs, tint = tint, modifier = modifier,
         onToggle = { controller.toggle(roomId, messageId, hintMs) },
         onStop = controller::stop,
+        recording = recording,
     )
 }
 
@@ -631,6 +634,7 @@ internal fun VoiceControls(
     onToggle: () -> Unit,
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
+    recording: Boolean = false,
 ) {
     val playing = playback.status == VoiceStatus.PLAYING
     val started = playing || playback.status == VoiceStatus.PAUSED
@@ -655,9 +659,10 @@ internal fun VoiceControls(
         Row(
             Modifier.weight(1f).heightIn(min = 44.dp)
                 .clip(RoundedCornerShape(18.dp))
-                .clickable(enabled = !loading, role = Role.Button, onClick = onToggle)
+                .alpha(if (recording) 0.55f else 1f)
+                .clickable(enabled = !loading && !recording, role = Role.Button, onClick = onToggle)
                 .semantics {
-                    contentDescription = label
+                    contentDescription = if (recording) "录音期间无法播放语音" else label
                     if (failed) stateDescription = playback.error ?: "语音播放失败"
                     else if (started) stateDescription = "总时长 " + formatPlaybackTime(duration)
                 }

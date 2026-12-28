@@ -28,6 +28,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
 import androidx.test.core.app.ApplicationProvider
 import com.lyrnox.qingliao.Conversation
 import com.lyrnox.qingliao.core.notification.QuietHours
@@ -120,6 +122,31 @@ class ComposeUiTest {
         composeRule.runOnIdle { status = VoiceStatus.ERROR }
         composeRule.onNodeWithContentDescription("重试播放语音").assertIsDisplayed().performClick()
         assertEquals(1, retries)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun recordingBlocksVoicePlaybackUntilTheMicrophoneIsReleased() {
+        var recording by mutableStateOf(true)
+        var starts = 0
+        composeRule.setContent {
+            QingliaoTheme(darkTheme = false) {
+                VoiceControls(
+                    VoicePlaybackState(), 12_000,
+                    androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
+                    onToggle = { starts++ }, onStop = {}, recording = recording,
+                )
+            }
+        }
+        composeRule.onNodeWithText("0:12").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("录音期间无法播放语音")
+            .assertIsNotEnabled().performTouchInput { click() }
+        composeRule.runOnIdle {
+            assertEquals(0, starts)
+            recording = false
+        }
+        composeRule.onNodeWithContentDescription("播放语音").performTouchInput { click() }
+        composeRule.runOnIdle { assertEquals(1, starts) }
     }
 
     @Test
