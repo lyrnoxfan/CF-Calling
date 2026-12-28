@@ -473,7 +473,7 @@ export class CallUI {
      figure.classList.toggle('focused',active);
      button.setAttribute('aria-pressed',String(active));
      button.textContent=active?'还原':'放大';
-     button.setAttribute('aria-label',button.textContent+' '+figure.querySelector('figcaption').textContent)
+     button.setAttribute('aria-label',button.textContent+' '+figure.querySelector('video').getAttribute('aria-label'))
    }
    $('videos').scrollTop=0
  }
@@ -496,12 +496,16 @@ export class CallUI {
        appendPerson(cap,member);
        figure.append(cap,media)
      }else{
-       cap.textContent=identity;
+       const name=document.createElement('bdi'),code=document.createElement('small');
+       name.textContent=member.nickname||'匿名用户';
+       code.textContent='#'+member.id.slice(0,8);
+       cap.title=identity;
+       cap.append(name,code);
        figure.append(media,cap);
        showControls=waitForPicture(figure,media,member);
        const pin=document.createElement('button');
        pin.type='button';pin.className='focus-video';pin.textContent='放大';
-       pin.setAttribute('aria-label','放大 '+cap.textContent);
+       pin.setAttribute('aria-label','放大 '+identity);
        pin.setAttribute('aria-pressed','false');
        pin.onclick=()=>this.focusMember(this.focusedMember===member.id?null:member.id);
        figure.append(pin)

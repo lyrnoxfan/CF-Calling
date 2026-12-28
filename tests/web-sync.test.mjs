@@ -1441,3 +1441,31 @@ test('a stalled contact action unlocks refresh without automatically submitting 
     assert.equal(attempts,1);
   }finally{gate.resolve()}
 });
+
+test('video captions keep namesake IDs visible beside focus controls on narrow and wide tiles',async t=>{
+  const page=await groupVideo(t);
+  const name='望山的同学'.repeat(6);
+  await page.evaluate(name=>{
+    const ui=window.groupCall;
+    ui.closeSubscriber();ui.sub={close(){}};
+    for(const id of ['88888888-a','12345678-b']){
+      ui.midMap.set(id,{id,nickname:name,tracks:[{kind:'video'}]});
+      const track=document.createElement('canvas').captureStream(1).getVideoTracks()[0];
+      ui.receive(ui.sub,{transceiver:{mid:id},track});
+    }
+  },name);
+  const codes=page.locator('#videos figcaption small');
+  assert.deepEqual(await codes.allTextContents(),['#88888888','#12345678']);
+  for(const viewport of [{width:320,height:640},{width:724,height:350},{width:1220,height:800}]){
+    await page.setViewportSize(viewport);
+    assert.ok(await codes.evaluateAll(items=>items.every(el=>{
+      const box=el.getBoundingClientRect(),cap=el.parentElement,figure=cap.parentElement;
+      const bounds=cap.getBoundingClientRect(),button=figure.querySelector('button').getBoundingClientRect();
+      return box.width>50&&box.left>=bounds.left&&box.right<=bounds.right&&box.right<=button.left&&
+        box.top>=figure.querySelector('video').getBoundingClientRect().bottom&&box.bottom<=bounds.bottom;
+    })),JSON.stringify(viewport));
+  }
+  const pin=page.locator('#peer-88888888-a .focus-video');
+  await pin.click();
+  assert.equal(await pin.getAttribute('aria-label'),'还原 '+name+' · #88888888');
+});

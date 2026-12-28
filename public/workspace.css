@@ -810,6 +810,15 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
  background:linear-gradient(145deg,#1d4142,#14292e);object-fit:contain
 }
 .call-panel[data-kind=video] #videos figcaption{grid-area:2/1;padding:6px 4px 6px 10px;line-height:20px;font-weight:550}
+.call-panel[data-kind=video] #videos figure:not(#localVideo) figcaption{
+ container-type:inline-size;min-width:0;display:flex;align-items:center;flex-wrap:wrap;column-gap:7px;
+ padding-block:3px;line-height:17px
+}
+#videos figcaption bdi{max-width:calc(100% - 72px);overflow:hidden;text-overflow:ellipsis;color:var(--ink);font-weight:600}
+#videos figcaption bdi+small{flex:none;font:500 11px/16px ui-monospace,monospace}
+@container (max-width:166px){
+ #videos figcaption bdi{flex-basis:100%;max-width:100%}
+}
 #videos .focus-video{
  grid-area:2/2;margin:0 3px;min-height:42px;padding:6px 10px;border-radius:12px;
  background:transparent;color:var(--green);font-size:12px;font-weight:650
