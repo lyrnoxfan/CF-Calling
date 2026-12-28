@@ -1,8 +1,19 @@
+import {avatarInitial} from './identity.js';
+
 // A contact code authorizes a request only. Never cache it or the list in web storage.
 export function contacts({api,openRoom,onExpired}){
   const $=id=>document.getElementById(id);
   let task,book;
   const rows=$('contactsList'),status=$('contactsStatus');
+  function busy(active){
+    if(active)$('contactsPane').setAttribute('aria-busy','true');
+    else $('contactsPane').removeAttribute('aria-busy');
+    $('refreshContacts').disabled=active;
+    $('contactCode').disabled=active;
+    $('contactForm').querySelector('button').disabled=active;
+    $('copyDirectCode').disabled=active||!book;
+    for(const button of rows.querySelectorAll('.contact-action'))button.disabled=active
+  }
   function node(tag,className,label){
     const item=document.createElement(tag);
     item.className=className;
@@ -11,6 +22,7 @@ export function contacts({api,openRoom,onExpired}){
   }
   function action(label,op,link){
     const button=node('button','contact-action '+op,label);
+    button.disabled=!!task;
     button.type='button';
     button.setAttribute('aria-label',label+' '+link.nickname+' #'+link.tag);
     button.onclick=()=>load(op,{id:link.id});
@@ -27,15 +39,18 @@ export function contacts({api,openRoom,onExpired}){
       for(const link of links){
         const friend=type==='friend';
         const row=node(friend?'button':'div','contact-row'+(friend?' nav-item':''));
+        row.dataset.status=type;
         const label=node('span','recent-label');
-        label.append(node('strong','',link.nickname),node('small','','#'+link.tag));
-        const avatar=node('span','tile-avatar',Array.from(link.nickname)[0]?.toUpperCase()||'友');
+        const name=node('strong','',link.nickname);
+        name.dir='auto';
+        label.append(name,node('small','','#'+link.tag));
+        const avatar=node('span','tile-avatar',avatarInitial(link.nickname||'友'));
         avatar.dataset.tone='direct';
         avatar.setAttribute('aria-hidden','true');
         row.append(avatar,label);
         if(friend){
           row.type='button';
-          const arrow=node('span','contact-arrow','›');
+          const arrow=node('span','contact-arrow');
           arrow.setAttribute('aria-hidden','true');
           row.append(arrow);
           row.onclick=()=>openRoom(link.roomId)
@@ -57,7 +72,7 @@ export function contacts({api,openRoom,onExpired}){
     }
   }
   function reset(){
-    task?.abort();task=null;book=null;$('contactsPane').removeAttribute('aria-busy');
+    task?.abort();task=null;book=null;busy(false);
     rows.replaceChildren();status.textContent='';
     $('myDirectCode').value='';$('myDirectCode').disabled=true;
     $('contactSearch').value='';$('contactCode').value='';
@@ -68,7 +83,8 @@ export function contacts({api,openRoom,onExpired}){
     if(task)return;
     const request=task=new AbortController();
     status.textContent=op==='open'?'正在同步…':'正在处理…';
-    $('contactsPane').setAttribute('aria-busy','true');
+    busy(true);
+    const timeout=setTimeout(()=>request.abort(),15000);
     try{
       const result=await api('/api/contacts/'+op,{method:'POST',body:JSON.stringify(data),signal:request.signal});
       if(task!==request)return;
@@ -79,16 +95,21 @@ export function contacts({api,openRoom,onExpired}){
         $('contactCode').value='';$('contactForm').hidden=true;
         $('showAddContact').setAttribute('aria-expanded','false')
       }
-      if(op!=='open')$('contactSearch').value='';
+      if(op==='request')$('contactSearch').value='';
       status.textContent={request:'申请已发送',cancel:'已撤回申请',decline:'已拒绝申请'}[op]||'';
       render();
       if(result.opened)openRoom(result.opened)
     }catch(e){
-      if(task!==request||request.signal.aborted)return;
+      if(task!==request)return;
+      if(request.signal.aborted){
+        status.textContent=op==='open'?'同步超时，请刷新重试':'处理超时，请刷新确认结果';
+        return
+      }
       if(e.status===401){onExpired(e);return}
       status.textContent=e.status===404&&op==='open'?'服务器尚未开启双人私聊':e.message||'暂时无法同步，请刷新重试'
     }finally{
-      if(task===request){task=null;$('contactsPane').removeAttribute('aria-busy')}
+      clearTimeout(timeout);
+      if(task===request){task=null;busy(false)}
     }
   }
   $('showAddContact').onclick=()=>{

@@ -45,17 +45,25 @@
       <section id="contactsPane" hidden aria-label="双人私聊">
         <div class="call-caption"><h2 class="side-title">双人私聊</h2><button id="refreshContacts" class="icon-button" aria-label="刷新联系人"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14-5L3 9m0-6v6h6M4 13a8 8 0 0 0 14 5l3-3m0 6v-6h-6"/></svg></button></div>
         <div class="contact-card">
-          <strong>我的私聊码</strong>
-          <div><input id="myDirectCode" readonly disabled aria-label="我的私聊码"><button id="copyDirectCode">复制</button></div>
+          <header>
+            <strong>我的私聊码</strong>
+            <button id="showAddContact" type="button" aria-controls="contactForm" aria-expanded="false">
+              <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+              添加好友
+            </button>
+          </header>
+          <div><input id="myDirectCode" readonly disabled aria-label="我的私聊码"><button id="copyDirectCode" disabled>复制</button></div>
           <p id="contactHint">匿名身份过期后无法找回私聊。</p>
         </div>
-        <button id="showAddContact" class="primary-action" aria-controls="contactForm" aria-expanded="false">＋ 添加好友</button>
         <form id="contactForm" hidden>
           <input id="contactCode" required maxlength="80" placeholder="粘贴 QLD1 私聊码" aria-label="对方的私聊码" autocomplete="off" spellcheck="false">
           <button type="submit">发送申请</button>
         </form>
         <p id="contactsStatus" role="status"></p>
-        <input id="contactSearch" type="search" placeholder="搜索昵称或编号" aria-label="搜索联系人" maxlength="80">
+        <label class="filter-box">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+          <input id="contactSearch" type="search" placeholder="搜索昵称或编号" aria-label="搜索联系人" maxlength="80">
+        </label>
         <div id="contactsList"></div>
       </section>
       <section id="callsPane" hidden>

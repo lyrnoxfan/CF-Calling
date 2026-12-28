@@ -1389,3 +1389,55 @@ test('live deletions remove search snippets even outside loaded history or durin
   assert.equal(await page.inputValue('#searchInput'),'片段');
   assert.ok(await page.locator('#searchInput').evaluate(el=>el===document.activeElement));
 });
+
+test('contact requests keep identities readable and lock conflicting actions while pending',async t=>{
+  const release=Promise.withResolvers();
+  const link={nickname:'👩‍💻星河边的同学'.repeat(3),status:'received',tag:'2468abcd',id:'peer'};
+  const {page,requests}=await fixture(t,async(path,route)=>{
+    if(!path.startsWith('/api/contacts/'))return false;
+    if(path.endsWith('/decline'))await release.promise;
+    await route.fulfill({json:{code:'QLD1.test',links:path.endsWith('/open')?[link]:[]}});return true
+  });
+  await page.click('#menuToggle');await page.click('#contactsTab');
+  const row=page.locator('.contact-row');
+  await row.waitFor();
+  assert.equal(await row.locator('.tile-avatar').textContent(),'👩‍💻');
+  assert.equal(await row.locator('small').textContent(),'#2468abcd');
+  assert.ok(await row.evaluate(el=>{
+    const label=el.querySelector('.recent-label').getBoundingClientRect();
+    const actions=el.querySelector('.contact-actions').getBoundingClientRect();
+    return label.width>150&&actions.top>=label.bottom&&actions.height>=40&&el.scrollWidth<=el.clientWidth;
+  }));
+  await page.click('.decline');
+  for(const selector of ['.accept','.decline','#refreshContacts','#contactForm button']){
+    assert.ok(await page.isDisabled(selector));
+  }
+  await page.fill('#contactSearch','星河');
+  assert.ok(await page.isDisabled('.accept'));
+  release.resolve();
+  await page.getByText('已拒绝申请').waitFor();
+  assert.equal(await page.inputValue('#contactSearch'),'星河');
+  assert.ok(await page.isEnabled('#refreshContacts'));
+  assert.deepEqual(requests.filter(p=>p.startsWith('/api/contacts/')),['/api/contacts/open','/api/contacts/decline']);
+});
+
+test('a stalled contact action unlocks refresh without automatically submitting twice',async t=>{
+  const gate=Promise.withResolvers(),started=Promise.withResolvers();
+  let attempts=0;
+  const {page}=await fixture(t,async(path,route)=>{
+    if(!path.startsWith('/api/contacts/'))return false;
+    if(path.endsWith('/cancel')){attempts++;started.resolve();await gate.promise}
+    await route.fulfill({json:{code:'QLD1.test',links:attempts?[]:[{id:'one',tag:'123',nickname:'林舟',status:'sent'}]}});
+    return true
+  });
+  await page.clock.install();
+  try{
+    await page.click('#menuToggle');await page.click('#contactsTab');
+    await page.click('.contact-action.cancel');await started.promise;
+    await page.clock.fastForward(15001);
+    await page.getByText('处理超时，请刷新确认结果').waitFor();
+    await page.click('#refreshContacts');
+    await page.getByText('还没有好友').waitFor();
+    assert.equal(attempts,1);
+  }finally{gate.resolve()}
+});

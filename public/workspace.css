@@ -220,33 +220,42 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
 .switcher button{gap:5px;white-space:nowrap;font-size:13px}
 #contactsPane{padding:0 3px}
 #contactsPane .side-title{font-size:13px}
-.contact-card{background:linear-gradient(125deg,var(--soft),var(--other));border-radius:22px;padding:16px;border:1px solid var(--line)}
+.contact-card{background:linear-gradient(125deg,var(--soft),var(--other));border-radius:var(--radius-card);padding:12px 13px}
+.contact-card header{display:flex;align-items:center;justify-content:space-between;gap:6px}
 .contact-card>div{border-radius:13px;background:var(--surface);padding:3px 4px 3px 10px}
 #copyDirectCode{background:var(--soft)}
 #contactForm:not([hidden]){padding:5px;border:1px solid var(--line);border-radius:17px}
 #contactForm #contactCode{background:transparent;border:0;padding:8px;min-height:40px}
 #contactForm button{min-height:40px}
-#contactsPane #contactSearch{border-radius:15px;min-height:44px;background:var(--surface)}
-#contactsPane #contactSearch:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+#contactsPane .filter-box{margin-top:14px}
+#contactsPane #contactSearch{flex:1;min-height:44px;background:none;border:0;outline:none;padding-inline:0}
+#contactsPane .filter-box:focus-within{outline:2px solid var(--focus);outline-offset:-2px}
 .contact-card strong{font-size:14px;color:var(--green)}
 .contact-card p,#contactsStatus,.contacts-empty p{font-size:12px;line-height:1.6;color:var(--muted);margin:7px 0 0}
 .contact-card>div,#contactForm{display:flex;align-items:center;gap:6px;margin-top:8px}
 .contact-card button,#contactForm button,.contact-action{padding:6px 10px;border-radius:11px;background:var(--surface);min-height:36px;font-size:13px;color:var(--green);font-weight:600}
 #contactsPane input{font:inherit;min-width:0;width:100%;border-radius:12px;padding:10px 12px;color:var(--ink);background:var(--other);border:1px solid var(--line);font-size:14px}
 #contactsPane #myDirectCode{font:13px ui-monospace,monospace;background:transparent;border:0;padding-inline:0;flex:1;text-overflow:ellipsis;color:var(--ink)}
-#showAddContact{width:100%;min-height:42px;border-radius:13px;margin:12px 0 0;font-size:14px;font-weight:600}
+#showAddContact{display:flex;align-items:center;justify-content:center;gap:4px;min-height:40px;border-radius:14px;background:var(--accent);color:var(--accent-ink)}
+#showAddContact[aria-expanded=true]{background:var(--surface);color:var(--green)}
+#showAddContact[aria-expanded=true] svg{transform:rotate(45deg)}
+@media(prefers-reduced-motion:no-preference){
+ #showAddContact svg{transition:transform .2s var(--ease-out)}
+}
 #contactForm button{white-space:nowrap;background:var(--soft)}
 #contactsStatus{margin:0;overflow-wrap:anywhere;color:var(--green)}
 #contactsStatus:not(:empty){margin-top:10px}
-#contactSearch{margin-top:14px}
-.contact-row{display:flex;align-items:center;gap:9px;padding:10px 4px;min-width:0}
+.contact-row{display:flex;align-items:center;gap:10px;padding:10px 7px;min-width:0;border-radius:16px}
+.contact-row[data-status=received]{flex-wrap:wrap;padding:12px;background:var(--other);margin-bottom:8px;border-radius:19px}
+.contact-row[data-status=received] .contact-actions{flex-basis:100%}
+.contact-row[data-status=received] button{flex:1;background:var(--surface)}
 .contact-row .tile-avatar{width:37px;height:37px;border-radius:14px;background:var(--soft);color:var(--green)}
 .contact-row .recent-label{flex:1;min-width:0}
 .contact-row .recent-label strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.contact-actions{display:flex;gap:4px}
-.contact-action{background:var(--other);padding-inline:8px;color:var(--muted)}
-.contact-action.accept{background:var(--accent);color:var(--accent-ink)}
-.contact-arrow{font-size:24px;color:var(--muted);padding-right:6px}
+.contact-actions{display:flex;gap:8px}
+.contact-action{background:var(--other);padding-inline:12px;color:var(--muted);min-height:40px;border-radius:13px}
+.contact-row .contact-action.accept{background:var(--accent);color:var(--accent-ink)}
+.contact-arrow{width:9px;height:9px;transform:rotate(-45deg);border:solid var(--muted);border-width:0 1.8px 1.8px 0;margin-right:6px}
 .contacts-empty{margin:32px 10px;text-align:center;font-size:14px}
 #directBadge{font-size:12px;color:var(--green);white-space:nowrap}
 
@@ -436,8 +445,7 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
   .top-actions .icon-button:hover{background:var(--surface)}
   .room-avatar{border-radius:17px}
   .call-panel,#liveDock:not([hidden]),#callTarget{margin-inline:20px}
-  #sidebar .contact-row{padding:10px 7px;border-radius:16px}
-  #sidebar .contact-row:hover{background:var(--other)}
+  #sidebar button.contact-row:hover{background:var(--other)}
 }
 @media(max-width:899px){
   #sidebar{padding-inline-start:max(16px,env(safe-area-inset-left))}
