@@ -1894,3 +1894,44 @@ test('the selected call target keeps its ID visible and clears on departure',asy
   assert.equal(await page.textContent('#targetCode'),'');
   assert.equal(await page.textContent('#targetName'),'')
 });
+
+test('switching rooms explains each discarded activity and keeps the draft when confirmed',async t=>{
+  const {page}=await fixture(t,async(path,route)=>{
+    if(!path.endsWith('/upload'))return false;
+    await route.fulfill({status:503,json:{error:'稍后重试'}});return true
+  });
+  await joinPrivate(page);
+  await beginRecording(page);
+  await page.waitForFunction(()=>window.hasAudio);
+  await page.click('#stopRecord');
+  await page.locator('#recordPreview').waitFor();
+  await page.setInputFiles('#file',{name:'notes.txt',mimeType:'text/plain',buffer:Buffer.from('hello')});
+  await page.locator('#retryUpload').waitFor();
+  await page.fill('#messageText','留下文字');
+  const leave=async()=>{
+    await page.click('#menuToggle');await page.click('#lobby');
+    await page.locator('#leaveConversation[open]').waitFor()
+  };
+  await leave();
+  const dialog=page.locator('#leaveConversation');
+  assert.deepEqual(await dialog.locator('li span').allTextContents(),['取消附件上传','丢弃未发送的录音']);
+  assert.ok(await dialog.locator('[value=stay]').evaluate(el=>el===document.activeElement));
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({state:'hidden'});
+  assert.ok(await page.isVisible('#recordPreview'));
+  assert.ok(await page.isVisible('#retryUpload'));
+  await leave();
+  for(const viewport of [{width:320,height:640},{width:1280,height:800},{width:640,height:320}]){
+    await resizeViewport(page,viewport);
+    assert.ok(await dialog.evaluate(el=>el.scrollHeight<=el.clientHeight+1&&el.scrollWidth<=el.clientWidth&&
+      [...el.querySelectorAll('button')].every(b=>b.getBoundingClientRect().bottom<=innerHeight)))
+  }
+  await dialog.locator('[value=leave]').click();
+  await page.getByText('历史-lobby').waitFor();
+  assert.ok(!await page.isVisible('#uploadStatus'));
+  assert.ok(!await page.locator('#recordPreview').evaluate(el=>el.src));
+  await page.click('#menuToggle');await page.click('#recentList button');
+  await page.getByText('历史-1234567890').waitFor();
+  assert.equal(await page.inputValue('#messageText'),'留下文字');
+  await page.evaluate(()=>testAudio.close())
+});

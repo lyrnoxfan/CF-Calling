@@ -621,14 +621,24 @@ function clearIdentity(){
   self=null;sessionId=null;
 }
 function confirmLeave(){
-  const active=[];
-  if(call.joined)active.push('当前通话');
-  if(live.active&&live.active.phase!=='completed')active.push(live.active.kind==='file'?'文件直传':'屏幕共享');
-  if(uploadTask)active.push('附件上传');
-  if(rec||microphoneRequest||recordBlob)active.push('未发送的录音');
-  if(!active.length)return true;
+  const effects=[];
+  function warn(icon,description){
+    const row=newEl('li',''),glyph=$(icon).querySelector('svg').cloneNode(true);
+    glyph.setAttribute('aria-hidden','true');
+    row.append(glyph,newEl('span','',description));
+    effects.push(row)
+  }
+  if(call.joined)warn('hangup',call.display?'挂断通话并停止屏幕共享':'挂断当前通话');
+  if(live.active&&live.active.phase!=='completed'){
+    if(live.active.kind==='file')warn('liveFileMenu','结束文件直传');
+    else warn('shareScreen','结束屏幕共享')
+  }
+  if(uploadTask)warn('uploadStatus',uploadTask.uploaded?'附件可能已发送，请返回原会话确认':'取消附件上传');
+  if(rec||recordBlob)warn('record','丢弃未发送的录音');
+  else if(microphoneRequest)warn('record','取消录音请求');
+  if(!effects.length)return true;
   const dialog=$('leaveConversation');
-  $('leaveConsequence').textContent='切换会话将结束'+active.join('、')+'。文字草稿会保留在本页。';
+  $('leaveConsequence').replaceChildren(...effects);
   dialog.returnValue='stay';
   return new Promise(resolve=>{
     dialog.addEventListener('close',()=>resolve(dialog.returnValue==='leave'),{once:true});

@@ -292,11 +292,6 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
 #liveDockTitle{font-size:13px;font-weight:600}
 #liveDockDetail{font-size:12px;font-weight:400;color:var(--green);font-variant-numeric:tabular-nums}
 #liveDockStop{background:var(--surface);font-size:13px;color:var(--danger);min-height:40px;border-radius:11px;padding:0 12px;flex:none}
-#leaveConversation{width:min(390px,calc(100vw - 28px))}
-#leaveConversation h2{font-size:19px;margin:0}
-#leaveConsequence{line-height:1.7;color:var(--muted);font-size:14px}
-#leaveConversation .danger{background:#b6354b;color:white}
-#leaveConversation button{border-radius:12px;min-height:44px}
 .live-symbol{display:grid;place-items:center;background:var(--soft);color:var(--green);width:48px;height:48px;border-radius:16px;flex-shrink:0}
 .live-symbol svg{width:25px;height:25px}
 #liveTitle{margin:0;font-size:20px;line-height:1.35}
@@ -1059,4 +1054,24 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
 }
 @media(prefers-reduced-motion:no-preference){
  .preparing .call-live-dot{animation:preview-spin 1s linear infinite}
+}
+
+/* Name each activity that would end, keeping both choices in view. */
+#leaveConversation{width:min(392px,calc(100% - 24px));padding:22px}
+#leaveConversation[open],#leaveConversation form{display:flex;flex-direction:column}
+#leaveConversation form{min-height:0}
+#leaveConversation .room-dialog-icon{color:var(--danger);background:color-mix(in srgb,var(--danger) 10%,transparent)}
+#leaveConsequence{
+ display:grid;gap:10px;list-style:none;margin:16px 0 0;padding:14px;border-radius:16px;
+ background:var(--other);font-size:14px;line-height:1.5;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin
+}
+#leaveConsequence li{display:flex;align-items:flex-start;gap:10px}
+#leaveConsequence svg{width:18px;height:18px;margin-top:2px;flex:none;color:var(--danger)}
+#leaveDraft{text-wrap:wrap;margin:10px 2px 0}
+#leaveConversation .dialog-actions{grid-template-columns:1fr 1fr}
+#leaveConversation .danger{background:#b6354b;color:white}
+@media(max-height:480px){
+ #leaveConversation{padding:14px 18px}
+ #leaveConsequence{margin-top:10px;padding:10px 12px;gap:6px;min-height:44px}
+ #leaveDraft{margin-top:6px}
 }

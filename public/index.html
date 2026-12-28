@@ -375,10 +375,16 @@
       <button id="liveCancel" class="secondary" type="button">关闭</button>
     </div>
   </dialog>
-  <dialog id="leaveConversation" class="modal-dialog" aria-labelledby="leaveConversationTitle" aria-describedby="leaveConsequence">
+  <dialog id="leaveConversation" class="modal-dialog room-dialog" aria-labelledby="leaveConversationTitle" aria-describedby="leaveConsequence leaveDraft">
     <form method="dialog">
-      <h2 id="leaveConversationTitle">切换会话？</h2>
-      <p id="leaveConsequence"></p>
+      <div class="room-dialog-heading">
+        <span class="room-dialog-icon" aria-hidden="true">
+          <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16l-4-4M20 17H4l4 4"/></svg>
+        </span>
+        <h2 id="leaveConversationTitle">切换会话？</h2>
+      </div>
+      <ul id="leaveConsequence"></ul>
+      <p id="leaveDraft">文字草稿会保留在本页。</p>
       <div class="dialog-actions">
         <button value="stay" type="submit" class="secondary" autofocus>留在这里</button>
         <button value="leave" type="submit" class="danger">结束并切换</button>
