@@ -1469,3 +1469,53 @@ test('video captions keep namesake IDs visible beside focus controls on narrow a
   await pin.click();
   assert.equal(await pin.getAttribute('aria-label'),'还原 '+name+' · #88888888');
 });
+
+test('an unresolved attachment cannot discard an unsent voice preview',async t=>{
+  const uploads=[];
+  const {page}=await fixture(t,async(path,route)=>{
+    if(!path.endsWith('/upload'))return false;
+    uploads.push(route.request().postDataJSON());
+    await route.fulfill({status:503,json:{error:'稍后重试'}});return true
+  });
+  await page.evaluate(()=>{
+    window.MediaRecorder=class extends MediaRecorder{
+      constructor(...args){
+        super(...args);
+        this.addEventListener('dataavailable',e=>{if(e.data.size)window.hasAudio=true})
+      }
+    };
+    const audio=window.testAudio=new AudioContext();
+    const output=audio.createMediaStreamDestination(),tone=audio.createOscillator();
+    tone.connect(output);tone.start();
+    navigator.mediaDevices.getUserMedia=async()=>output.stream;
+  });
+  await page.click('#record');
+  await page.locator('#stopRecord').waitFor();
+  await page.setInputFiles('#file',{name:'notes.txt',mimeType:'text/plain',buffer:Buffer.from('hello')});
+  await page.locator('#retryUpload').waitFor();
+  await page.waitForFunction(()=>window.hasAudio);
+  await page.click('#stopRecord');
+  const audio=page.locator('#recordPreview');
+  await audio.waitFor();
+  const src=await audio.getAttribute('src');
+  const bytes=await audio.evaluate(async el=>(await (await fetch(el.src)).blob()).size);
+  assert.ok(bytes>0);
+  await page.locator('#sendRecord').evaluate(button=>button.click());
+  assert.equal(await audio.getAttribute('src'),src);
+  assert.ok(await page.isDisabled('#sendRecord'));
+  assert.equal(await page.textContent('#recordLabel'),'请先处理附件');
+  assert.equal(uploads.length,1);
+  await page.click('#cancelUpload');
+  assert.ok(await page.isEnabled('#sendRecord'));
+  assert.equal(await audio.getAttribute('src'),src);
+  assert.equal(await page.textContent('#recordLabel'),'试听语音');
+  await audio.evaluate(el=>el.play());
+  await page.click('#sendRecord');
+  await page.locator('#retryUpload').waitFor();
+  assert.equal(await page.isVisible('#recorder'),false);
+  assert.ok(await audio.evaluate(el=>el.paused&&!el.src));
+  assert.equal(uploads.length,2);
+  assert.equal(uploads[1].kind,'audio');
+  assert.equal(uploads[1].size,bytes);
+  await page.evaluate(()=>testAudio.close());
+});

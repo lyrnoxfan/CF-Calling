@@ -734,6 +734,8 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
 #uploadStatus #retryUpload,#recorder #sendRecord,.pending-actions button:first-of-type{background:var(--accent);color:var(--accent-ink)}
 #uploadStatus #cancelUpload,#recorder #cancelRecord,.pending-actions button:last-child{background:var(--other);color:var(--muted)}
 #recorder{justify-content:space-between}
+#recorder #sendRecord:disabled{background:var(--other);color:var(--muted);opacity:.72;cursor:not-allowed}
+#recorder:has(#sendRecord:disabled) #recordLabel{color:var(--muted)}
 .record-summary{font-size:13px;font-weight:550;white-space:nowrap}
 .record-indicator{background:var(--danger);width:9px;height:9px;box-shadow:0 0 0 4px color-mix(in srgb,var(--danger) 11%,transparent);margin:0 4px}
 #recorder[data-phase=preview] .record-indicator{display:none}

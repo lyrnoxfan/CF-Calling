@@ -851,7 +851,13 @@ $('composer').onsubmit=ev=>{ev.preventDefault();const typed=$('messageText').val
   $('messageText').value='';$('messageText').oninput();bottom()
 };
 $('messageText').onkeydown=ev=>{if(ev.key==='Enter'&&!ev.shiftKey&&!ev.isComposing){ev.preventDefault();$('composer').requestSubmit()}};$('messageText').oninput=()=>{$('messageText').style.height='auto';$('messageText').style.height=Math.min(156,$('messageText').scrollHeight)+'px';const hasText=!!$('messageText').value.trim();$('send').disabled=!hasText;$('send').hidden=!hasText;$('record').hidden=hasText;if(hasText)sendTyping()};
+function updateVoiceSend(){
+  if(!recordBlob)return;
+  $('sendRecord').disabled=!!uploadTask;
+  $('recordLabel').textContent=uploadTask?'请先处理附件':'试听语音'
+}
 function hideUpload(){
+  updateVoiceSend();
   $('uploadStatus').hidden=true;
   $('uploadName').textContent=$('uploadName').title='';
   $('uploadSize').textContent=$('uploadLabel').textContent=$('uploadPercent').textContent='';
@@ -887,7 +893,18 @@ function paintUpload(task,phase,message,percent){
     $('uploadPercent').textContent=''
   }
 }
-async function upload(file,kind='file',duration=null){const mime=file.type.split(';')[0];const category=kind==='audio'?'audio':['image/png','image/jpeg','image/gif','image/webp'].includes(mime)?'image':['video/mp4','video/webm','video/ogg','video/quicktime'].includes(mime)?'video':'file';const limits=self?.limits||{image:10485760,audio:10485760,video:104857600,file:52428800};if(file.size<=0||file.size>limits[category]){notice('文件为空或超过 '+size(limits[category])+' 的限制');return}if(uploadTask){notice('请先完成或取消当前上传');return}const task={room,file,kind,duration,clientId:crypto.randomUUID(),cancelled:false,id:null,xhr:null,uploaded:false};uploadTask=task;
+async function upload(file,kind='file',duration=null){
+  const mime=file.type.split(';')[0];
+  const category=kind==='audio'?'audio':['image/png','image/jpeg','image/gif','image/webp'].includes(mime)?'image':
+    ['video/mp4','video/webm','video/ogg','video/quicktime'].includes(mime)?'video':'file';
+  const limits=self?.limits||{image:10485760,audio:10485760,video:104857600,file:52428800};
+  if(file.size<=0||file.size>limits[category]){notice('文件为空或超过 '+size(limits[category])+' 的限制');return}
+  if(uploadTask){notice('请先完成或取消当前上传');return}
+  const task={room,file,kind,duration,clientId:crypto.randomUUID(),cancelled:false,id:null,xhr:null,uploaded:false};
+  uploadTask=task;
+  // Keep the recording until the upload owns the bytes and can retry them.
+  if(kind==='audio')cancelRecording();
+  else updateVoiceSend();
   $('uploadName').textContent=$('uploadName').title=file.name;
   $('uploadSize').textContent=size(file.size);
   async function run(){
@@ -953,7 +970,8 @@ function showRecorder(preview,seconds=0){
   $('recordLabel').textContent=preview?'试听语音':'正在录音';
   $('recorder').hidden=false;
   $('recordPreview').hidden=$('sendRecord').hidden=!preview;
-  $('stopRecord').hidden=preview
+  $('stopRecord').hidden=preview;
+  if(preview)updateVoiceSend()
 }
 function cancelRecording(){
   microphoneRequest=null;$('record').disabled=false;
@@ -961,7 +979,16 @@ function cancelRecording(){
     rec.onstop=rec.ondataavailable=rec.onerror=null;
     if(rec.state!=='inactive')rec.stop();
   }
-  recStream?.getTracks().forEach(t=>t.stop());rec=null;recStream=null;chunks=[];recordBlob=null;clearInterval(recordTimer);const p=$('recordPreview');if(p.src)URL.revokeObjectURL(p.src);p.removeAttribute('src');$('recorder').hidden=true}
+  recStream?.getTracks().forEach(t=>t.stop());
+  rec=null;recStream=null;chunks=[];recordBlob=null;clearInterval(recordTimer);
+  const preview=$('recordPreview');
+  if(preview.src){
+    preview.pause();
+    URL.revokeObjectURL(preview.src);
+    preview.removeAttribute('src');preview.load()
+  }
+  $('recorder').hidden=true
+}
 $('record').onclick=async()=>{
   if(call.busy||call.joined){notice('通话期间无法录制语音消息');return}
   if(microphoneRequest||rec||recordBlob){notice('请先发送或取消当前录音');return}
@@ -980,7 +1007,14 @@ $('record').onclick=async()=>{
     if(request===microphoneRequest){microphoneRequest=null;$('record').disabled=false}
   }
 };
-$('stopRecord').onclick=()=>rec?.state==='recording'&&rec.stop();$('cancelRecord').onclick=cancelRecording;$('sendRecord').onclick=()=>{if(!recordBlob)return;const extension=recordBlob.type.includes('mp4')?'m4a':recordBlob.type.includes('ogg')?'ogg':'webm';const file=new File([recordBlob],'语音-'+new Date().toISOString().slice(0,19).replaceAll(':','-')+'.'+extension,{type:recordBlob.type}),duration=recordBlob.duration;cancelRecording();upload(file,'audio',duration)};
+$('stopRecord').onclick=()=>rec?.state==='recording'&&rec.stop();
+$('cancelRecord').onclick=cancelRecording;
+$('sendRecord').onclick=()=>{
+  if(!recordBlob)return;
+  const extension=recordBlob.type.includes('mp4')?'m4a':recordBlob.type.includes('ogg')?'ogg':'webm';
+  const file=new File([recordBlob],'语音-'+new Date().toISOString().slice(0,19).replaceAll(':','-')+'.'+extension,{type:recordBlob.type});
+  upload(file,'audio',recordBlob.duration)
+};
 let dialKind;
 function drawPeople(){
   const list=$('dialPeople');
