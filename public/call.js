@@ -7,7 +7,7 @@ function label(id,value){
 }
 const expired=e=>[401,403,404].includes(e.status);
 const retryable=e=>!e.status||e.status===408||e.status===429||e.status>=500;
-const HEART_INTERVAL=12000, LEASE_TIMEOUT=43000, SETUP_TIMEOUT=20000;
+const HEART_INTERVAL=12000, LEASE_TIMEOUT=43000, SETUP_TIMEOUT=20000, MEDIA_TIMEOUT=35000;
 
 // Audio may arrive first. Keep the same player (and its audio) until a frame is visible.
 function waitForPicture(figure,media,member){
@@ -72,8 +72,22 @@ export class CallUI {
    this.receiverIssue='正在重新连接接收端';this.draw();this.sync()
  }
  }
- async op(name,b={},signal=this.session?.signal){
-   return this.post('call-'+name,{callId:this.call?.id,...b},this.cap?{'x-call-cap':this.cap}:{},signal)
+ async op(name,b={},signal){
+   const send=abort=>this.post('call-'+name,{callId:this.call?.id,...b},this.cap?{'x-call-cap':this.cap}:{},abort);
+   // Join needs its late capability. Heartbeat and decline own their deadlines.
+   const session=this.session?.signal;
+   if(signal||!session)return send(signal);
+   // Heartbeats can still succeed while an individual media response stalls.
+   const request=new AbortController();
+   const cancel=()=>request.abort();
+   if(session.aborted)cancel();
+   else session.addEventListener('abort',cancel,{once:true});
+   const timeout=setTimeout(()=>request.abort(new Error('媒体协商超时，请重试')),MEDIA_TIMEOUT);
+   try{return await send(request.signal)}
+   finally{
+     clearTimeout(timeout);
+     session.removeEventListener('abort',cancel)
+   }
  }
  async refresh(snapshot){
    if(!this.self())return;

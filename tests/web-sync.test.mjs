@@ -2052,3 +2052,36 @@ test('editing a nickname can be cancelled, locks while saving and retries in pla
   assert.equal(await page.textContent('#profileName'),'最终昵称');
   assert.equal(saves,2)
 });
+
+test('a stalled media subscription releases the receiver for retry without aborting the call',async t=>{
+  const page=await groupVideo(t);
+  await page.clock.install();
+  await page.evaluate(()=>{
+    const ui=window.groupCall;
+    ui.session=new AbortController();
+    ui.post=(op,data,headers,signal)=>{
+      if(op!=='call-subscribe')throw Error(op);
+      window.receiverRequest=signal;
+      return new Promise((resolve,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}))
+    };
+    ui.sync()
+  });
+  await page.clock.fastForward(35001);
+  assert.ok(await page.evaluate(()=>{
+    const ui=window.groupCall;
+    return receiverRequest.aborted&&!ui.session.signal.aborted&&!ui.syncing&&ui.subRetry&&
+      ui.resetSub&&!ui.sub&&ui.joined&&ui.local.active
+  }));
+  await page.evaluate(()=>{
+    const ui=window.groupCall;
+    window.reset=0;
+    ui.post=async op=>{if(op==='call-reset-subscriber')window.reset++};
+    ui.subscribe=async()=>{ui.sub={connectionState:'connected',close(){}}}
+  });
+  await page.clock.fastForward(1500);
+  await page.waitForFunction(()=>window.reset===1&&!groupCall.syncing);
+  assert.equal(await page.evaluate(()=>{
+    const ui=window.groupCall,restored=!ui.resetSub&&!ui.receiverIssue&&ui.sub?.connectionState==='connected';
+    ui.cleanup();return restored
+  }),true)
+});
