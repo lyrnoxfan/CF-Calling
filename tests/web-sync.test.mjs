@@ -1778,3 +1778,59 @@ test('landscape dialing keeps the close button in reach and follows the focused 
   assert.equal(await page.isVisible('#dialDialog'),false);
   assert.ok(!requests.some(p=>p.endsWith('/call-start')))
 });
+
+test('a stalled call join releases the camera and uses a late capability to leave without publishing',async t=>{
+  const ready=Promise.withResolvers(),release=Promise.withResolvers();
+  const call=mediaCall('video');
+  const {page,requests}=await fixture(t,async(path,route)=>{
+    if(path.endsWith('/call-start')||path.endsWith('/call-state'))await route.fulfill({json:{call}});
+    else if(path.endsWith('/call-join')){
+      ready.resolve();await release.promise;
+      await route.fulfill({json:{call:{...call,joined:true,cap:'late-cap'},iceServers:[]}})
+    }else return false;
+    return true
+  });
+  await page.clock.install();
+  await startPendingVideoCall(page);
+  // The permission prompt itself is controlled by the user.
+  await page.clock.fastForward(20001);
+  assert.ok(await page.isVisible('#hangup'));
+  await page.evaluate(()=>window.grant());
+  await ready.promise;
+  try{
+    await page.clock.fastForward(20001);
+    assert.equal(await page.evaluate(()=>window.track.readyState),'ended');
+    await page.getByText(/加入通话超时/).waitFor();
+    const leaving=page.waitForRequest(r=>r.url().endsWith('/call-leave'));
+    release.resolve();
+    assert.equal((await leaving).headers()['x-call-cap'],'late-cap');
+    assert.ok(!requests.some(path=>path.endsWith('/call-publish')))
+  }finally{release.resolve()}
+});
+
+test('a stalled outgoing call unlocks dialing and cancels the late invitation',async t=>{
+  const ready=Promise.withResolvers(),release=Promise.withResolvers();
+  let attempts=0;
+  const {page,requests}=await fixture(t,async(path,route)=>{
+    if(!path.endsWith('/call-start'))return false;
+    if(++attempts>1){
+      await route.fulfill({status:503,json:{error:'正在重试拨号'}});return true
+    }
+    ready.resolve();await release.promise;
+    await route.fulfill({json:{call:mediaCall('video')}});return true
+  });
+  await page.clock.install();
+  await page.click('#videoCall');await page.click('#groupDial');
+  await ready.promise;
+  try{
+    await page.clock.fastForward(20001);
+    await page.getByText(/发起通话超时/).waitFor();
+    await page.click('#audioCall');await page.click('#groupDial');
+    await page.getByText('正在重试拨号').waitFor();
+    const cancel=page.waitForRequest(r=>r.url().endsWith('/call-cancel'));
+    release.resolve();
+    assert.equal((await cancel).postDataJSON().callId,'call-1');
+    assert.ok(!requests.some(path=>path.endsWith('/call-join')));
+    assert.equal(await page.isVisible('#callPanel'),false);
+  }finally{release.resolve()}
+});

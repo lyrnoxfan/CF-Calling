@@ -7,7 +7,7 @@ function label(id,value){
 }
 const expired=e=>[401,403,404].includes(e.status);
 const retryable=e=>!e.status||e.status===408||e.status===429||e.status>=500;
-const HEART_INTERVAL=12000, LEASE_TIMEOUT=43000;
+const HEART_INTERVAL=12000, LEASE_TIMEOUT=43000, SETUP_TIMEOUT=20000;
 
 // Audio may arrive first. Keep the same player (and its audio) until a frame is visible.
 function waitForPicture(figure,media,member){
@@ -200,13 +200,26 @@ export class CallUI {
    if($('foldCall'))$('foldCall').hidden=!this.joined||this._fs;
    if(this.joined)this.devices()
  }
+ // Keep the request alive for its call id or capability. Even after local
+ // cleanup we need the late response to release any slot the server reserved.
+ async awaitSetup(request){
+   const epoch=this.epoch,joining=!!this.call;
+   const timer=setTimeout(()=>{
+     if(epoch!==this.epoch)return;
+     // A snapshot received during call-start may belong to another caller.
+     if(joining)this.leave();
+     else{this.cleanup();this.draw()}
+     this.notice(joining?'加入通话超时，已关闭本地设备':'发起通话超时，请重试')
+   },SETUP_TIMEOUT);
+   try{return await request}finally{clearTimeout(timer)}
+ }
  async start(kind,target){
    if(this.busy||!this.canUseMic())return;
    if(this.call){this.notice('已有通话，请加入或等待结束');return}
    const epoch=this.epoch,room=this.room();
    this.busy=true;
    try{
-     const b=await this.post('call-start',{kind,target});
+     const b=await this.awaitSetup(this.post('call-start',{kind,target}));
      if(epoch!==this.epoch){this.release(room,b.call.id,'cancel');return}
      this.refreshTicket=null;this.call=b.call;
    }catch(e){if(epoch===this.epoch)this.notice(e.message);return}
@@ -228,8 +241,8 @@ export class CallUI {
      if(preferences)for(const track of local.getTracks())track.enabled=preferences[track.kind]!==false;
      this.local=local;
      for(const track of local.getTracks())this.watchDevice(track);
-     // A late successful join still needs its capability to release the server slot.
-     const b=await this.op('join');
+     this.status='正在加入通话';this.draw();
+     const b=await this.awaitSetup(this.op('join'));
      if(stale()){this.release(room,call.id,'leave',b.call.cap);return}
      this.refreshTicket=null;this.call=b.call;this.cap=b.call.cap;this.joined=true;this.ice=b.iceServers;
      this.status='正在连接媒体';this.localView();this.draw();
