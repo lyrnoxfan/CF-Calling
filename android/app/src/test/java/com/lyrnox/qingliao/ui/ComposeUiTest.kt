@@ -1,6 +1,7 @@
 package com.lyrnox.qingliao.ui
 
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.ui.test.onRoot
 import androidx.compose.runtime.getValue
@@ -402,6 +403,36 @@ class ComposeUiTest {
         composeRule.onNodeWithText("拒绝").assertIsDisplayed().performClick()
         composeRule.onNodeWithText("拒绝中…").assertIsNotEnabled()
         composeRule.onNodeWithText("接听").assertIsNotEnabled()
+        assertFalse(accepted)
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h600dp")
+    fun recordingKeepsCancelAccessibleAndDoesNotAutomaticallyAnswerAfterwards() {
+        var recording by mutableStateOf(true)
+        var accepted = false
+        composeRule.setContent {
+            QingliaoTheme(darkTheme = true) {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
+                    if (recording) {
+                        androidx.compose.material3.TextButton(
+                            onClick = { recording = false },
+                            modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter),
+                        ) { androidx.compose.material3.Text("取消录音") }
+                    }
+                    IncomingCallDialog(
+                        caller = "很长的昵称".repeat(5), owner = "abcd1234-extra", video = true,
+                        declining = false, recording = recording, onAccept = { accepted = true }, onDecline = {},
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithText("结束录音后可接听视频").assertIsDisplayed()
+        composeRule.onNodeWithText("#abcd1234").assertIsDisplayed()
+        composeRule.onNodeWithText("接听").assertDoesNotExist()
+        composeRule.onNodeWithText("拒绝").assertIsDisplayed()
+        composeRule.onNodeWithText("取消录音").performClick()
+        composeRule.onNodeWithText("接听").assertIsDisplayed()
         assertFalse(accepted)
     }
 

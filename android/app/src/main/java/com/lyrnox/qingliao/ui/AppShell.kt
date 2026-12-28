@@ -816,6 +816,9 @@ private fun RepositoryChatPane(
     // 录音：最长 60 秒，停止后自动上传为语音消息。
     val recorder = remember { VoiceRecorder(context) }
     var recording by remember { mutableStateOf(false) }
+    var requestingMic by remember { mutableStateOf(false) }
+    var callSession by remember { mutableStateOf<CallSession?>(null) }
+    var pendingDial by remember { mutableStateOf<DialRequest?>(null) }
     var recordSeconds by remember { mutableIntStateOf(0) }
     var recordStartedAt by remember { mutableLongStateOf(0L) }
     val finishRecording: (Boolean) -> Unit = { cancelled ->
@@ -848,7 +851,9 @@ private fun RepositoryChatPane(
             }
         }
     }
-    val startRecording: () -> Unit = {
+    val startRecording: () -> Unit = start@{
+        if (pendingDial != null || callSession != null || recording) return@start
+        voiceController.stop()
         val started = recorder.start()
         started.fold(
             onSuccess = {
@@ -860,6 +865,7 @@ private fun RepositoryChatPane(
         )
     }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        requestingMic = false
         if (granted) startRecording() else Toast.makeText(context, "需要麦克风权限才能录音", Toast.LENGTH_SHORT).show()
     }
     var showAttachMenu by remember { mutableStateOf(false) }
@@ -893,18 +899,18 @@ private fun RepositoryChatPane(
         onDispose { recorder.cancel() }
     }
 
-    var callSession by remember { mutableStateOf<CallSession?>(null) }
     var localCallTrack by remember { mutableStateOf<VideoTrack?>(null) }
     var localCallEgl by remember { mutableStateOf<EglBase.Context?>(null) }
     var decliningCall by remember(roomId) { mutableStateOf(false) }
     var pendingCall by remember { mutableStateOf<JSONObject?>(null) }
-    var pendingDial by remember { mutableStateOf<DialRequest?>(null) }
     var choosing by remember { mutableStateOf<String?>(null) }
     var existing by remember { mutableStateOf<JSONObject?>(null) }
     var activeTitle by remember { mutableStateOf("") }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
 
-    val beginCall: (DialRequest) -> Unit = { dial ->
+    val beginCall: (DialRequest) -> Unit = begin@{ dial ->
+        if (recording || requestingMic || callSession != null) return@begin
+        voiceController.stop()
         activeTitle = dial.title
         val session = CallSession(context, container.api, roomId, selfId, dial.kind,
             callIdOrNull = dial.callId, targetId = dial.target)
@@ -925,9 +931,14 @@ private fun RepositoryChatPane(
         if (dial != null && grants.isNotEmpty() && grants.values.all { it }) beginCall(dial)
         else Toast.makeText(context, "请允许本次通话所需的设备权限", Toast.LENGTH_SHORT).show()
     }
+    val chooseCall: (String) -> Unit = { kind ->
+        if (recording || requestingMic) {
+            Toast.makeText(context, "请先发送或取消当前录音", Toast.LENGTH_SHORT).show()
+        } else choosing = kind
+    }
     val requestCall: (DialRequest) -> Unit = { dial ->
         choosing = null
-        if (pendingDial == null && callSession == null) {
+        if (!recording && !requestingMic && pendingDial == null && callSession == null) {
             val needed = if (dial.kind == "video") {
                 arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
             } else arrayOf(Manifest.permission.RECORD_AUDIO)
@@ -985,12 +996,14 @@ private fun RepositoryChatPane(
             )
         },
         onAttachClick = { showAttachMenu = true },
-        onMicClick = {
+        onMicClick = mic@{
+            if (requestingMic || pendingDial != null || callSession != null) return@mic
             if (recording) {
                 finishRecording(false)
             } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                 startRecording()
             } else {
+                requestingMic = true
                 micPermission.launch(Manifest.permission.RECORD_AUDIO)
             }
         },
@@ -1002,8 +1015,8 @@ private fun RepositoryChatPane(
             cm?.setPrimaryClip(ClipData.newPlainText("轻聊房间", link))
             Toast.makeText(context, "房间链接已复制", Toast.LENGTH_SHORT).show()
         },
-        onVoiceCall = { choosing = "audio" },
-        onVideoCall = { choosing = "video" },
+        onVoiceCall = { chooseCall("audio") },
+        onVideoCall = { chooseCall("video") },
         recording = recording,
         recordSeconds = recordSeconds,
     )
@@ -1050,6 +1063,7 @@ private fun RepositoryChatPane(
         val caller = chat.members.firstOrNull { it.id == owner }?.nickname ?: "在线成员"
         val id = invite.optString("id")
         IncomingCallDialog(
+            recording = recording || requestingMic,
             caller = caller, owner = owner, video = inviteKind == "video", declining = decliningCall,
             onAccept = {
                 if (!decliningCall && pendingCall?.optString("id") == id) {

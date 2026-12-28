@@ -257,8 +257,42 @@ internal fun IncomingCallDialog(
     declining: Boolean,
     onAccept: () -> Unit,
     onDecline: () -> Unit,
+    recording: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
+    // Keep the recorder's send and cancel buttons reachable. Never answer or
+    // discard a recording implicitly when the user releases the microphone.
+    if (recording) {
+        Box(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp), contentAlignment = Alignment.TopCenter) {
+            Surface(
+                modifier = Modifier.widthIn(max = 424.dp).fillMaxWidth(),
+                color = colors.surfaceContainerHigh, shape = RoundedCornerShape(22.dp), shadowElevation = 4.dp,
+            ) {
+                Row(
+                    Modifier.padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(if (video) ChatIcons.Video else ChatIcons.Phone, null, tint = colors.primary)
+                    Column(Modifier.weight(1f)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(caller, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("#" + owner.take(8), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                        }
+                        Text(
+                            if (video) "结束录音后可接听视频" else "结束录音后可接听语音",
+                            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(onClick = onDecline, enabled = !declining) {
+                        Text(if (declining) "拒绝中…" else "拒绝", color = colors.error)
+                    }
+                }
+            }
+        }
+        return
+    }
     AlertDialog(
         onDismissRequest = {},
         title = {
