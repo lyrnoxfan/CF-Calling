@@ -19,8 +19,11 @@ class VoiceRecorder(private val context: Context) {
         if (recorder != null) return Result.success(file!!)
         val target = File(context.cacheDir, "voice-${System.currentTimeMillis()}.m4a")
         val app = context.applicationContext
+        var pending: MediaRecorder? = null
         return try {
             val r = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(app) else MediaRecorder()
+            // Setup can fail before start() transfers ownership to the active recording.
+            pending = r
             r.setAudioSource(MediaRecorder.AudioSource.MIC)
             r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
             r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
@@ -34,7 +37,7 @@ class VoiceRecorder(private val context: Context) {
             startedAt = SystemClock.elapsedRealtime()
             Result.success(target)
         } catch (e: Throwable) {
-            runCatching { recorder?.release() }
+            runCatching { pending?.release() }
             recorder = null
             file = null
             target.delete()
