@@ -1028,3 +1028,25 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
 @media(max-height:480px){
  #deletePreview{-webkit-line-clamp:1;border-block-width:7px}
 }
+
+/* Keep cancellation beside the status until the devices are ready. */
+.call-panel.preparing{
+ flex-direction:row;align-items:center;gap:10px;padding:10px 12px;
+ background:linear-gradient(115deg,var(--soft),var(--surface) 78%);border:0;box-shadow:var(--panel-shadow)
+}
+.preparing :is(#videos,.call-metrics){display:none}
+.preparing .call-panel-heading{flex:1;min-width:0;gap:10px;padding:0}
+#callPanel.preparing[data-phase=connecting] .call-live-dot{
+ display:block;width:20px;height:20px;background:none;box-shadow:none;
+ border:2px solid color-mix(in srgb,var(--green) 20%,transparent);border-top-color:var(--green)
+}
+.preparing #callInfo{font-variant-numeric:tabular-nums}
+@media(max-width:370px){.preparing #callInfo{font-size:13px}}
+.call-panel.preparing .controls{margin:0;padding:0;background:none;border:0}
+.call-panel.preparing #hangup{
+ flex-direction:row;gap:5px;min-height:44px;padding:8px 12px;font-size:13px;
+ background:var(--surface);color:var(--danger);box-shadow:var(--panel-shadow)
+}
+@media(prefers-reduced-motion:no-preference){
+ .preparing .call-live-dot{animation:preview-spin 1s linear infinite}
+}

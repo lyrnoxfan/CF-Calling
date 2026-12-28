@@ -1064,7 +1064,7 @@ function drawPeople(){
   }
 }
 function dial(kind){
-  if(!call.canUseMic())return;
+  if(call.busy||!call.canUseMic())return;
   if(call.folded){call.fold(false);return}
   if(selected||call.call){call.start(kind,selected);return}
   if(directRooms.has(room)){

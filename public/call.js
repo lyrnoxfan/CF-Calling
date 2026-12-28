@@ -147,7 +147,7 @@ export class CallUI {
    }
  }
  draw(){
-   const c=this.call;
+   const c=this.starting||this.call;
    $('callPanel').hidden=!c||!!(c.target&&c.target!==this.self()?.id&&c.owner!==this.self()?.id);
    if($('callPanel').hidden)return;
    const elapsed=this.connectedAt===undefined?0:Math.max(0,Math.floor((performance.now()-this.connectedAt)/1000));
@@ -158,6 +158,8 @@ export class CallUI {
    $('callPanel').dataset.phase=problem?'recovering':this.busy||waiting?'connecting':this.joined?'active':'invited';
    const action=$('acceptCall').querySelector('span:last-child'),verb=c.invited?'接听':'加入通话';
    if(action.textContent!==verb)action.textContent=verb;
+   const preparing=this.busy&&!this.joined;
+   $('callPanel').classList.toggle('preparing',preparing);
    const incoming=c.invited&&!this.joined&&!this.busy&&!elsewhere;
    const caller=incoming&&c.members.find(member=>member.id===c.owner);
    const kind=c.kind==='video'?'视频':'语音';
@@ -168,8 +170,10 @@ export class CallUI {
      $('callerAvatar').style.backgroundColor=avatarColor(c.owner)
    }
    const heading=this.display?'正在共享屏幕':(c.target?'一对一':'多人')+kind;
-   label('callInfo',incoming?caller?.nickname||'收到通话邀请':heading+' · '+c.members.length+' 人');
-   $('callTime').hidden=!!incoming;
+   const peer=c.target&&(c.owner===this.self()?.id?c.target:c.owner);
+   const detail=preparing?(peer?' #'+peer.slice(0,8):''):' · '+c.members.length+' 人';
+   label('callInfo',incoming?caller?.nickname||'收到通话邀请':heading+detail);
+   $('callTime').hidden=!!incoming||preparing;
    label('callTime',Math.floor(elapsed/60)+':'+String(elapsed%60).padStart(2,'0'));
    const invite=incoming?'#'+c.owner.slice(0,8)+' · 邀请你'+kind+'通话':'等待加入';
    label('callState',problem||(elsewhere?'已在其他页面加入':waiting&&!this.busy?'正在等待对方加入':this.status||invite));
@@ -178,6 +182,8 @@ export class CallUI {
    if(decline.textContent!==declineText)decline.textContent=declineText;
    $('acceptCall').hidden=elsewhere||this.joined||this.busy;
    $('declineCall').hidden=elsewhere||this.joined||this.busy||!c.invited;
+   const hangup=$('hangup').querySelector('span'),hangupText=preparing?'取消':'挂断';
+   if(hangup.textContent!==hangupText)hangup.textContent=hangupText;
    $('hangup').hidden=elsewhere||(!this.busy&&!this.joined&&c.owner!==this.self()?.id);
    $('flip').disabled=this.flipping||this.recovering||!this.pub;
    if(this.pub?.connectionState!=='connected'&&$('callLatency'))$('callLatency').hidden=true;
@@ -206,9 +212,7 @@ export class CallUI {
    const epoch=this.epoch,joining=!!this.call;
    const timer=setTimeout(()=>{
      if(epoch!==this.epoch)return;
-     // A snapshot received during call-start may belong to another caller.
-     if(joining)this.leave();
-     else{this.cleanup();this.draw()}
+     this.leave();
      this.notice(joining?'加入通话超时，已关闭本地设备':'发起通话超时，请重试')
    },SETUP_TIMEOUT);
    try{return await request}finally{clearTimeout(timer)}
@@ -217,13 +221,19 @@ export class CallUI {
    if(this.busy||!this.canUseMic())return;
    if(this.call){this.notice('已有通话，请加入或等待结束');return}
    const epoch=this.epoch,room=this.room();
-   this.busy=true;
+   // Render the pending dial separately from server snapshots until we know its id.
+   this.starting={kind,target,owner:this.self()?.id};
+   this.busy=true;this.status='正在发起通话';this.draw();
    try{
      const b=await this.awaitSetup(this.post('call-start',{kind,target}));
      if(epoch!==this.epoch){this.release(room,b.call.id,'cancel');return}
      this.refreshTicket=null;this.call=b.call;
    }catch(e){if(epoch===this.epoch)this.notice(e.message);return}
-   finally{if(epoch===this.epoch)this.busy=false}
+   finally{
+     if(epoch===this.epoch){
+       this.starting=null;this.busy=false;this.status='';this.draw()
+     }
+   }
    await this.join()
  }
  async join(preferences){
@@ -715,13 +725,18 @@ export class CallUI {
      .catch(()=>{if(room===this.room()&&!this.call)this.notice('本地已停止，服务端将通过心跳超时清理')})
  }
  leave(){
+   if(this.starting){
+     // Only the late call-start response can identify the invitation to cancel.
+     if(this.call?.owner===this.self()?.id&&!this.call?.joined)this.call=null;
+     this.cleanup();this.draw();return
+   }
    const c=this.call,room=this.room(),cap=this.cap;
    const op=this.joined?'leave':c&&c.owner===this.self()?.id&&!c.joined?'cancel':c?.invited&&this.busy?'decline':null;
    this.cleanup();this.call=null;this.draw();
    if(c&&op)this.release(room,c.id,op,cap)
  }
  cleanup(){
-   this.epoch++;this.declining=false;this.refreshTicket=null;this.cap=null;this.busy=false;this.connectedAt=undefined;
+   this.epoch++;this.starting=null;this.declining=false;this.refreshTicket=null;this.cap=null;this.busy=false;this.connectedAt=undefined;
    this.flipping=false;this.syncing=false;this.recovering=false;this.again=false;this.focusedMember=null;
    this.exitFullscreen();this.fold(false);this.joined=false;
    for(const timer of [this.heart,this.expiry,this.subRetry,this.pubRetry])clearTimeout(timer);

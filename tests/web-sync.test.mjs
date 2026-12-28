@@ -1834,3 +1834,35 @@ test('a stalled outgoing call unlocks dialing and cancels the late invitation',a
     assert.equal(await page.isVisible('#callPanel'),false);
   }finally{release.resolve()}
 });
+
+test('an outgoing dial can be cancelled before the server returns its call id',async t=>{
+  const ready=Promise.withResolvers(),release=Promise.withResolvers();
+  const {page,sockets,requests}=await fixture(t,async(path,route)=>{
+    if(!path.endsWith('/call-start'))return false;
+    ready.resolve();await release.promise;
+    await route.fulfill({json:{call:{...mediaCall('video'),target:'12345678xyz'}}});return true
+  });
+  sockets[0].send(JSON.stringify({type:'presence',count:2,livePeers:[],
+    members:[{id:'12345678xyz',nickname:'同学'}]}));
+  await page.click('#videoCall');await page.click('#dialPeople button');
+  await ready.promise;
+  try{
+    const cancel=page.getByRole('button',{name:'取消',exact:true});
+    await page.locator('#callState').getByText('正在发起通话').waitFor();
+    assert.match(await page.textContent('#callInfo'),/#12345678/);
+    assert.ok(!await page.isVisible('#callTime'));
+    await page.click('#videoCall');
+    assert.ok(!await page.isVisible('#dialDialog'));
+    for(const viewport of [{width:320,height:640},{width:640,height:320},{width:1280,height:800}]){
+      await resizeDialogViewport(page,viewport);
+      const box=await cancel.boundingBox();
+      assert.ok(box.height>=44&&box.x+box.width<=viewport.width&&box.y+box.height<=viewport.height)
+    }
+    await cancel.click();
+    assert.ok(!await page.isVisible('#callPanel'));
+    const cancelled=page.waitForRequest(r=>r.url().endsWith('/call-cancel'));
+    release.resolve();
+    assert.equal((await cancelled).postDataJSON().callId,'call-1');
+    assert.ok(!requests.some(path=>path.endsWith('/call-join')))
+  }finally{release.resolve()}
+});
