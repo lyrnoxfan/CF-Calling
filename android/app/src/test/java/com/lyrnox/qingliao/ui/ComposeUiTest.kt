@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performSemanticsAction
 import com.lyrnox.qingliao.feature.chat.ui.BubblePosition
+import com.lyrnox.qingliao.feature.chat.ui.ChatMemberRow
 import com.lyrnox.qingliao.feature.chat.ui.ChatMessageBubble
 import com.lyrnox.qingliao.feature.chat.ui.ChatUiMessage
 import com.lyrnox.qingliao.feature.chat.ui.rememberChatPalette
@@ -471,6 +472,32 @@ class ComposeUiTest {
         composeRule.onNodeWithText("没有视频通话记录").assertIsDisplayed()
         composeRule.onNodeWithText("查看全部通话").performClick()
         composeRule.runOnIdle { assertTrue(showAll) }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun memberRowsKeepNamesakeIdsAndMarkOnlyTheCurrentSession() {
+        val people = listOf("12345678-a", "abcdef01-b").map {
+            com.lyrnox.qingliao.feature.chat.ChatMember(it, "同名".repeat(15))
+        }
+        val runtime = ChatUiState(members = people)
+        var current by mutableStateOf(people.last().id)
+        composeRule.setContent {
+            val state = runtime.toUiState(currentUserId = current)
+            QingliaoTheme(darkTheme = true) {
+                androidx.compose.foundation.layout.Column(Modifier.width(210.dp)) {
+                    for (person in state.members) {
+                        ChatMemberRow(person, state.currentUserId, rememberChatPalette())
+                    }
+                }
+            }
+        }
+        val first = composeRule.onNodeWithText("#12345678").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val second = composeRule.onNodeWithText("#abcdef01").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val me = composeRule.onNodeWithText("我").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(me.top > first.bottom && me.left >= second.right)
+        composeRule.runOnIdle { current = "abcdef01-other" }
+        composeRule.onNodeWithText("我").assertDoesNotExist()
     }
 
     @Test

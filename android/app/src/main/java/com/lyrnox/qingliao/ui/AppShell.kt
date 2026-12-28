@@ -969,6 +969,7 @@ private fun RepositoryChatPane(
     }
     ChatRoute(
         viewModel = chatViewModel,
+        currentUserId = selfId,
         forwardDialog = { source, dismiss ->
             ForwardTextDialog(repository, source, dismiss)
         },

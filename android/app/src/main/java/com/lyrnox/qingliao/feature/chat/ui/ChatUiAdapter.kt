@@ -51,6 +51,7 @@ fun RuntimeChatUiState.toUiState(
     recording: Boolean = false,
     recordSeconds: Int = 0,
     precomputedMessages: List<ChatUiMessage>? = null,
+    currentUserId: String = "",
 ): ChatUiState {
     val effectiveRoomKind = when {
         roomId == "lobby" -> "lobby"
@@ -89,6 +90,7 @@ fun RuntimeChatUiState.toUiState(
         connection = phase,
         connectionDetail = detail,
         onlineCount = onlineCount,
+        currentUserId = currentUserId,
         members = members.map { ChatUiMember(id = it.id, nickname = it.nickname) },
         messages = uiMessages,
         initialLoading = loading,

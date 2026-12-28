@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -143,7 +144,7 @@ internal fun ChatMessageActionSheet(
                     verticalAlignment = Alignment.Top,
                 ) {
                     val displayName = message.nickname.ifBlank { if (message.mine) "我" else "匿名" }
-                    ChatAvatar(name = displayName, size = 32.dp, palette = palette)
+                    ChatAvatar(name = displayName, size = 32.dp, palette = palette, authorId = message.authorId)
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -156,6 +157,13 @@ internal fun ChatMessageActionSheet(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
+                            if (!message.mine && message.authorId.isNotBlank()) {
+                                Text(
+                                    "#${message.authorId.take(8)}", fontFamily = FontFamily.Monospace,
+                                    color = palette.incomingMeta, style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.padding(horizontal = 6.dp), maxLines = 1,
+                                )
+                            }
                             val time = formatClock(message.createdAt)
                             if (time.isNotEmpty()) {
                                 Text(
@@ -387,41 +395,44 @@ fun ChatMembersSheet(
                         items = members,
                         key = { index, member -> "member:${member.id}:$index" },
                     ) { index, member ->
-                        val name = member.nickname.ifBlank { "匿名" }
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            ChatAvatar(name = name, size = 36.dp, palette = palette)
-                            Spacer(Modifier.width(12.dp))
-                            Text(
-                                text = name,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = palette.sheetContent,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (currentUserId.isNotBlank() && member.id == currentUserId) {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = palette.incomingBubble,
-                                    contentColor = palette.sheetMuted,
-                                ) {
-                                    Text(
-                                        text = "我",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                    )
-                                }
-                            }
-                        }
+                        ChatMemberRow(member, currentUserId, palette)
                         if (index < members.lastIndex) {
                             HorizontalDivider(color = palette.divider)
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun ChatMemberRow(member: ChatUiMember, currentUserId: String, palette: ChatPalette) {
+    val name = member.nickname.ifBlank { "匿名" }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ChatAvatar(name = name, size = 38.dp, palette = palette, authorId = member.id)
+        Column(Modifier.weight(1f)) {
+            Text(
+                name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
+                color = palette.sheetContent, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            if (member.id.isNotBlank()) {
+                Text(
+                    "#${member.id.take(8)}", fontFamily = FontFamily.Monospace,
+                    style = MaterialTheme.typography.labelMedium, color = palette.sheetMuted, maxLines = 1,
+                )
+            }
+        }
+        if (currentUserId.isNotBlank() && member.id == currentUserId) {
+            Text(
+                "我", style = MaterialTheme.typography.labelMedium, color = palette.unreadPillText,
+                modifier = Modifier.background(palette.unreadPillBg, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 9.dp, vertical = 3.dp),
+            )
         }
     }
 }

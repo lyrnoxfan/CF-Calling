@@ -61,6 +61,7 @@ fun ChatRoute(
     recording: Boolean = false,
     recordSeconds: Int = 0,
     forwardDialog: (@Composable (ChatUiMessage, () -> Unit) -> Unit)? = null,
+    currentUserId: String = "",
 ) {
     val runtimeState by viewModel.state.collectAsStateWithLifecycle()
     val effectiveRoomKind = if (runtimeState.roomId == "lobby") "lobby" else roomKind.ifBlank { "room" }
@@ -68,12 +69,13 @@ fun ChatRoute(
     val uiMessages = remember(runtimeState.messages, runtimeState.roomId) {
         runtimeState.messages.map { it.toUiMessage(fallbackRoomId = runtimeState.roomId) }
     }
-    val state = remember(runtimeState, effectiveRoomKind, recording, recordSeconds, uiMessages) {
+    val state = remember(runtimeState, effectiveRoomKind, recording, recordSeconds, uiMessages, currentUserId) {
         runtimeState.toUiState(
             effectiveRoomKind,
             recording = recording,
             recordSeconds = recordSeconds,
             precomputedMessages = uiMessages,
+            currentUserId = currentUserId,
         )
     }
     val context = LocalContext.current
