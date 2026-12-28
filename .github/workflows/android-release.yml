@@ -151,7 +151,19 @@ jobs:
           apk="qingliao-android-${version_name}-release-${sha}.apk"
           test -f "$apk"
           gh release delete android-latest --yes --cleanup-tag || true
-          gh release create android-latest --target "$GITHUB_SHA" --prerelease \
-            --title "轻聊 Android ${version_name} 最新构建" \
-            --notes "自动构建 · 版本 ${version_name} · 提交 ${GITHUB_SHA} · 签名 release APK，可直接覆盖安装。" \
-            "$apk" SHA256SUMS.txt signature.txt apk-manifest.txt source-commit.txt
+          # GitHub can return a transient 5xx between tag cleanup and creation.
+          # Retry only the creation with the same verified files and commit.
+          for attempt in 1 2 3; do
+            if gh release create android-latest --target "$GITHUB_SHA" --prerelease \
+              --title "轻聊 Android ${version_name} 最新构建" \
+              --notes "自动构建 · 版本 ${version_name} · 提交 ${GITHUB_SHA} · 签名 release APK，可直接覆盖安装。" \
+              "$apk" SHA256SUMS.txt signature.txt apk-manifest.txt source-commit.txt; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "::warning::Rolling release creation failed (attempt $attempt), retrying."
+              sleep "$((attempt * 10))"
+            fi
+          done
+          echo "::error::Rolling release unavailable. Verified files are in the build artifact."
+          exit 1

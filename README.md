@@ -295,11 +295,11 @@ pnpm exec wrangler deploy
 
 ### Android
 
-- 通过 `.github/workflows/android-release.yml` 手动触发发布构建。
-- 未配置签名密钥时生成 debug APK；配置后生成签名 Release APK 并校验证书。
+- 推送到 `main` 的变更涉及 `android/**` 或 `.github/workflows/android-release.yml` 时会自动构建，也可手动触发。
+- 配齐签名密钥后，主分支会校验证书并自动更新 [android-latest 签名预发布版](https://github.com/lyrnoxfan/CF-Calling/releases/tag/android-latest)。未配置密钥时仅构建 debug APK。
 - 发布产物包含 APK、`signature.txt`、`apk-manifest.txt`、`SHA256SUMS.txt` 与 `source-commit.txt`。
 
-最新版本见 [Releases](https://github.com/lyrnoxfan/cloudflare-anon-chat/releases)。
+若滚动发布暂时不可用，可在 [Android release build](https://github.com/lyrnoxfan/CF-Calling/actions/workflows/android-release.yml) 对应提交的构建产物中查找签名包，产物保留 7 天。
 
 ## API 概览
 
