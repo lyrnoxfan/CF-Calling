@@ -1979,3 +1979,39 @@ test('attachment preparation and stalled PUTs time out but even small progress r
   assert.deepEqual(ids,[ids[0],ids[0]]);
   assert.equal(puts,1)
 });
+
+test('room badges track late sends without rebuilding the focused row or exposing draft text',async t=>{
+  const started=Promise.withResolvers(),release=Promise.withResolvers();
+  const {page}=await fixture(t,async(path,route)=>{
+    if(!path.endsWith('/send'))return false;
+    if(path.includes('/lobby/')){
+      await route.fulfill({status:400,json:{error:'请修改内容'}})
+    }else{
+      started.resolve();await release.promise;
+      await route.fulfill({json:{message:{...message('ok','确认收到'),mine:true}}})
+    }
+    return true
+  });
+  await page.getByText('历史-lobby').waitFor();
+  await page.fill('#messageText','待修改');await page.click('#send');
+  await page.getByText('请修改内容').waitFor();
+  await joinPrivate(page);
+  await page.fill('#messageText','确认收到');await page.click('#send');
+  await started.promise;
+  const recent=page.locator('#recentList button');
+  try{
+    await page.fill('#messageText','私密草稿正文');
+    await page.click('#menuToggle');
+    assert.equal(await page.textContent('#lobby .room-badge.is-failed'),'1 条失败');
+    await page.click('#lobby');await page.getByText('历史-lobby').waitFor();
+    await page.click('#menuToggle');await recent.focus();
+    assert.equal(await recent.locator('.room-badge').textContent(),'1 条待发')
+  }finally{release.resolve()}
+  await recent.getByText('草稿',{exact:true}).waitFor();
+  assert.ok(await recent.evaluate(el=>el===document.activeElement&&el.scrollWidth<=el.clientWidth));
+  assert.ok(!(await recent.textContent()).includes('私密草稿正文'));
+  await recent.click();
+  await page.getByText('历史-1234567890').waitFor();
+  assert.equal(await page.inputValue('#messageText'),'私密草稿正文');
+  assert.equal(await page.locator('#recentList .room-badge').count(),0)
+});

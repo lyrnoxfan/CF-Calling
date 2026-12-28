@@ -78,6 +78,12 @@ button:focus-visible,.icon-button:focus-visible{outline-width:2px;outline-offset
 .nav-item.is-current{background:var(--soft);color:var(--ink)}
 .current-dot{width:7px;height:7px;border-radius:50%;background:var(--green);visibility:hidden}
 .is-current .current-dot{visibility:visible}
+#lobby:not(.is-current) .current-dot{display:none}
+.nav-item .room-badge{
+ flex:none;white-space:nowrap;font-weight:550;font-size:11px;line-height:1.5;
+ padding:4px 8px;border-radius:10px;color:var(--green);background:var(--soft);font-variant-numeric:tabular-nums
+}
+.nav-item .room-badge.is-failed{color:var(--danger);background:color-mix(in srgb,var(--danger) 10%,transparent)}
 .tile-avatar,#profileInitial{display:grid;place-items:center;flex:none;width:42px;height:42px;border-radius:15px;font-size:17px;font-weight:650;color:#3460ae;background:#dceafa}
 #lobby .tile-avatar,.room-avatar{background:linear-gradient(145deg,#25b59e,#057c70);color:#fff}
 #profileInitial{background:linear-gradient(130deg,#fbd6b4,#f3b18c);color:#743d2b;border-radius:50%}

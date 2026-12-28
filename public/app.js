@@ -265,13 +265,32 @@ function conversationAvatar(node,id,name){
   node.dataset.tone=directRooms.has(id)?'direct':'group';
   node.textContent=avatarInitial(name||'聊')
 }
+function updateRoomBadge(id,item){
+  if(!item)return;
+  const badge=item.querySelector('.room-badge');
+  if(id===room){badge?.remove();return}
+  const {pending,failed}=outbox.summary(id);
+  const label=failed?failed+' 条失败':pending?pending+' 条待发':drafts.has(id)?'草稿':'';
+  if(!label){badge?.remove();return}
+  const tag=badge||newEl('small','room-badge');
+  tag.textContent=label;
+  tag.classList.toggle('is-failed',failed>0);
+  if(!badge)item.append(tag)
+}
+function refreshInactiveBadge(id){
+  // An HTTP response can arrive after switching rooms. Keep keyboard focus on the same row.
+  const item=id==='lobby'?$('lobby'):[...$('recentList').children].find(row=>row.dataset.room===id);
+  updateRoomBadge(id,item);
+  navigation.filter()
+}
 function renderRecent(){
+  updateRoomBadge('lobby',$('lobby'));
   const list=$('recentList');
   list.replaceChildren();
   for(const [id,name] of [...visited].reverse()){
     if(id==='lobby')continue;
     const item=newEl('button','nav-item recent-room'),label=newEl('span','recent-label');
-    item.type='button';
+    item.type='button';item.dataset.room=id;
     label.append(newEl('strong','',name),newEl('small','',directRooms.has(id)?'双人私聊':id));
     const avatar=newEl('span','tile-avatar');
     avatar.setAttribute('aria-hidden','true');
@@ -281,10 +300,7 @@ function renderRecent(){
       item.classList.add('is-current');
       item.setAttribute('aria-current','page');
       item.append(newEl('i','current-dot'));
-    }else{
-      const pending=outbox.count(id);
-      if(pending||drafts.has(id))item.append(newEl('small','room-badge',pending?pending+' 条待发':'草稿'));
-    }
+    }else updateRoomBadge(id,item);
     item.onclick=()=>{closeDrawer();if(room!==id)switchRoom(id)};
     list.append(item)
   }
@@ -315,7 +331,7 @@ const alerts=createAlerts($('backgroundAlerts'),notice);
 function postText(rid,text,clientId){
   return api('/api/r/'+rid+'/send',{method:'POST',body:JSON.stringify({text,clientId}),signal:AbortSignal.timeout(15000)});
 }
-const outbox=createOutbox({send:postText,container:$('pending'),delivered:m=>putMessage(m,{announce:true})});
+const outbox=createOutbox({send:postText,container:$('pending'),settled:refreshInactiveBadge,delivered:m=>putMessage(m,{announce:true})});
 function mergeMessage(m){
   outbox.acknowledge(m);
   // A broadcast or history page can confirm the send even if the HTTP reply was lost.

@@ -17,7 +17,7 @@ export function quoteOf(message){
 
 // Keep unsent text in this tab only. Pause retries outside the active room.
 // A websocket echo may acknowledge a send before its HTTP request finishes.
-export function createOutbox({send,delivered,container}){
+export function createOutbox({send,delivered,container,settled}){
   const items=new Map();
   let active=null;
   // Drain one room in insertion order. Never start a burst on reconnect.
@@ -65,13 +65,20 @@ export function createOutbox({send,delivered,container}){
           pump();
         },seconds*1000);
       }
-    }finally{item.busy=false;sending.delete(item.room);pump()}
+    }finally{
+      item.busy=false;sending.delete(item.room);pump();
+      if(item.room!==active)settled(item.room)
+    }
   }
   return {
-    count(room){
-      let total=0;
-      for(const item of items.values())if(item.room===room)total++;
-      return total
+    summary(room){
+      let pending=0,failed=0;
+      for(const item of items.values()){
+        if(item.room!==room)continue;
+        pending++;
+        if(item.manual)failed++
+      }
+      return {pending,failed}
     },
     activate(room){
       active=room;
