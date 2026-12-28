@@ -1359,3 +1359,33 @@ test('blocked autoplay reveals the native controls even without a first picture'
   assert.equal(await page.locator('#peer-blocked .video-wait').count(),0);
   assert.equal(await page.getAttribute('#foldCall','aria-expanded'),'true');
 });
+
+test('live deletions remove search snippets even outside loaded history or during a query',async t=>{
+  const ready=Promise.withResolvers(),release=Promise.withResolvers();
+  const {page,sockets}=await fixture(t,async(path,route)=>{
+    if(!path.endsWith('/search'))return false;
+    ready.resolve();await release.promise;
+    const results=['old','lobby','older','last'].map(id=>({...message(id,null),snippet:'片段-'+id}));
+    await route.fulfill({json:{results}});return true
+  });
+  await page.setViewportSize({width:1100,height:760});
+  await page.getByText('历史-lobby').waitFor();
+  await page.click('#chatSearch');await page.fill('#searchInput','片段');await page.click('#searchSubmit');
+  await ready.promise;
+  const remove=id=>sockets[0].send(JSON.stringify({type:'deleted',id}));
+  remove('old');remove('lobby');
+  await page.getByText('消息已删除').waitFor({state:'attached'});
+  release.resolve();
+  const rows=page.locator('.search-result');
+  await rows.first().waitFor();
+  assert.deepEqual(await rows.locator('bdi').allTextContents(),['片段-older','片段-last']);
+  await rows.first().focus();
+  remove('older');
+  await page.locator('#searchSummary').getByText(/找到 1 条/).waitFor();
+  assert.ok(await rows.first().evaluate(el=>el===document.activeElement));
+  remove('last');
+  await page.locator('#searchEmpty').waitFor();
+  assert.equal(await rows.count(),0);
+  assert.equal(await page.inputValue('#searchInput'),'片段');
+  assert.ok(await page.locator('#searchInput').evaluate(el=>el===document.activeElement));
+});

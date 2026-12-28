@@ -316,6 +316,7 @@ function mergeMessage(m){
   }
   if(messages.get(m.id)?.deleted&&!m.deleted)return null;
   if(pendingDeletes.delete(m.id)||m.deleted){
+    removeSearchResult(m.id);
     const article=renderedMessages.get(m.id)?.node;
     if(article)previewObserver?.unobserve(article);
     m={...m,deleted:1,text:null,filename:null,mime:null,duration:null,size:null};
@@ -468,7 +469,10 @@ function onSocketEvent(v){
   if(v.type==='deleted'){
     const m=messages.get(v.id);
     if(m)putMessage({...m,deleted:1,text:null});
-    else if(syncRequest||olderRequest)pendingDeletes.add(v.id);
+    else{
+      removeSearchResult(v.id);
+      if(syncRequest||olderRequest)pendingDeletes.add(v.id)
+    }
   }
   if(v.type==='ready'&&v.livePeer)live.ready(v);
   if(v.type==='live'){const active=live.active;live.event(v).catch(e=>live.fail(e,active||live.active))}
@@ -710,8 +714,26 @@ function showRoomPrompt(mode){
 const searchKind={image:'图片',video:'视频',audio:'语音',file:'文件'};
 function renderHighlight(node,value,query){const lower=value.toLowerCase(),needle=query.toLowerCase();let at=0,index;while(needle&&(index=lower.indexOf(needle,at))>=0){if(index>at)node.append(document.createTextNode(value.slice(at,index)));node.append(newEl('mark','',value.slice(index,index+needle.length)));at=index+needle.length}if(at<value.length)node.append(document.createTextNode(value.slice(at)))}
 let searchRequest=null;
+// A search can include messages outside the loaded history. Track deletions
+// for the lifetime of this query, independently of history pagination.
+const searchDeletes=new Set();
+function updateSearchCount(){
+  const count=$('searchResults').childElementCount;
+  $('searchEmpty').hidden=count>0;
+  $('searchSummary').textContent=count?'找到 '+count+' 条消息 · 点击查看上下文':'未找到结果'
+}
+function removeSearchResult(id){
+  if(!$('searchDialog').open)return;
+  if(searchRequest){searchDeletes.add(id);return}
+  const row=[...$('searchResults').children].find(el=>el.dataset.id===id);
+  if(!row)return;
+  const focus=row===document.activeElement&&(row.nextElementSibling||row.previousElementSibling||$('searchInput'));
+  row.remove();updateSearchCount();
+  if(focus)focus.focus({preventScroll:true})
+}
 function resetSearch(){
   searchRequest?.abort();searchRequest=null;
+  searchDeletes.clear();
   $('searchSubmit').disabled=false;
   $('searchResults').removeAttribute('aria-busy');
   $('searchResults').replaceChildren();
@@ -721,10 +743,10 @@ function resetSearch(){
 function renderSearchResults(results,query){
   const box=$('searchResults');
   const content=document.createDocumentFragment();
-  $('searchEmpty').hidden=results.length>0;
-  $('searchSummary').textContent=results.length?'找到 '+results.length+' 条消息 · 点击查看上下文':'未找到结果';
   for(const r of results){
+    if(searchDeletes.has(r.id)||messages.get(r.id)?.deleted)continue;
     const item=newEl('button','search-result');
+    item.dataset.id=r.id;
     item.type='button';
     const avatar=newEl('span','person-avatar',avatarInitial(r.nickname));
     avatar.style.backgroundColor=avatarColor(r.authorId||r.nickname||'?');
@@ -746,7 +768,7 @@ function renderSearchResults(results,query){
     };
     content.append(item)
   }
-  box.replaceChildren(content);box.scrollTop=0
+  box.replaceChildren(content);box.scrollTop=0;updateSearchCount()
 }
 function openSearch(){
   const dialog=$('searchDialog');
@@ -783,7 +805,7 @@ $('searchForm').onsubmit=async ev=>{
     $('searchSummary').textContent='';$('searchError').textContent=e.message
   }finally{
     if(searchRequest===request){
-      searchRequest=null;
+      searchRequest=null;searchDeletes.clear();
       $('searchSubmit').disabled=false;$('searchResults').removeAttribute('aria-busy')
     }
   }
