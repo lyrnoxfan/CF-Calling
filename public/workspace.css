@@ -781,8 +781,21 @@ main{background:radial-gradient(ellipse at 95% 8%,color-mix(in srgb,var(--soft) 
 /* Keep the participant controls outside the shared image. */
 .call-panel[data-kind=video]:not(.is-folded) #videos:not(:empty){margin-top:8px;align-items:stretch;grid-auto-rows:max-content}
 .call-panel[data-kind=video] #videos figure{
- display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:1fr 42px;
+ display:grid;position:relative;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:1fr 42px;
  gap:0;align-items:center;background:var(--other);border-radius:17px;overflow:hidden
+}
+#videos .video-wait{
+ position:absolute;grid-area:1/1/2/-1;inset:0;display:grid;place-content:center;justify-items:center;gap:5px;
+ background:linear-gradient(145deg,#224b49,#152e34);color:#d3eae6;font-size:12px;pointer-events:none;
+ container-type:size;overflow:hidden
+}
+.video-wait .person-avatar{width:clamp(30px,25cqh,58px);height:auto;aspect-ratio:1;border-radius:36%;font-size:clamp(14px,11cqh,23px)}
+.video-wait .person-avatar::after{
+ content:"";position:absolute;width:clamp(34px,calc(25cqh + 4px),62px);aspect-ratio:1;
+ border-radius:37%;border:2px solid #85e8d122
+}
+@media(prefers-reduced-motion:no-preference){
+ .video-wait .person-avatar::after{animation:record-pulse 1.8s ease-in-out infinite;border-color:#85e8d185}
 }
 .call-panel[data-kind=video] #videos video{
  grid-column:1/-1;grid-row:1;display:block;aspect-ratio:16/9;border-radius:0;min-height:0;height:100%;

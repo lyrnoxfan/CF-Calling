@@ -1310,3 +1310,52 @@ test('screen sharing keeps stop, hangup and receiver retry distinct when folded 
   assert.ok(await page.isVisible('#callRetry svg'));
   assert.match(await page.textContent('#callInfo'),/多人视频/);
 });
+
+test('group video waits for a picture when audio arrives first and preserves the focused player',async t=>{
+  const page=await groupVideo(t);
+  await page.evaluate(()=>{
+    const ui=window.groupCall;
+    const member={id:'late',nickname:'星河',tracks:[{kind:'audio'},{kind:'video'}]};
+    ui.midMap.set('late',member);
+    const audio=window.lateAudio=new AudioContext();
+    ui.receive(ui.sub,{transceiver:{mid:'late'},track:audio.createMediaStreamDestination().stream.getAudioTracks()[0]});
+    window.latePlayer=document.querySelector('#peer-late video');
+  });
+  const tile=page.locator('#peer-late');
+  await tile.locator('.focus-video').click();
+  await tile.getByText('等待画面').waitFor();
+  assert.equal(await tile.locator('.person-avatar').textContent(),'星');
+  assert.ok(await tile.evaluate(el=>{
+    const waiting=el.querySelector('.video-wait').getBoundingClientRect();
+    return waiting.height>70&&waiting.bottom<=el.querySelector('button').getBoundingClientRect().top;
+  }));
+  await page.evaluate(()=>{
+    const ui=window.groupCall;
+    const canvas=window.lateCanvas=document.createElement('canvas');
+    const track=canvas.captureStream(10).getVideoTracks()[0];
+    ui.receive(ui.sub,{transceiver:{mid:'late'},track});
+    canvas.getContext('2d').fillRect(0,0,100,100);
+    track.requestFrame();
+  });
+  await tile.locator('.video-wait').waitFor({state:'hidden'});
+  assert.ok(await tile.evaluate(el=>el.classList.contains('focused')&&el.querySelector('video')===latePlayer&&
+    latePlayer.videoWidth>0&&latePlayer.srcObject.getAudioTracks().length===1));
+  await page.evaluate(async()=>{groupCall.cleanup();await lateAudio.close()});
+});
+
+test('blocked autoplay reveals the native controls even without a first picture',async t=>{
+  const page=await groupVideo(t);
+  await page.evaluate(async()=>{
+    const ui=window.groupCall;
+    ui.notice=text=>{window.autoplayMessage=text};
+    ui.fold(true);
+    const play=HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play=()=>Promise.reject(new DOMException('blocked','NotAllowedError'));
+    try{await setPeers(['blocked'])}
+    finally{HTMLMediaElement.prototype.play=play}
+  });
+  await page.waitForFunction(()=>window.autoplayMessage);
+  assert.ok(await page.isVisible('#peer-blocked video[controls]'));
+  assert.equal(await page.locator('#peer-blocked .video-wait').count(),0);
+  assert.equal(await page.getAttribute('#foldCall','aria-expanded'),'true');
+});

@@ -9,6 +9,31 @@ const expired=e=>[401,403,404].includes(e.status);
 const retryable=e=>!e.status||e.status===408||e.status===429||e.status>=500;
 const HEART_INTERVAL=12000, LEASE_TIMEOUT=43000;
 
+// Audio may arrive first. Keep the same player (and its audio) until a frame is visible.
+function waitForPicture(figure,media,member){
+  const waiting=document.createElement('div'),avatar=document.createElement('span'),hint=document.createElement('span');
+  waiting.className='video-wait';
+  avatar.className='person-avatar';
+  avatar.setAttribute('aria-hidden','true');
+  avatar.style.backgroundColor=avatarColor(member.id);
+  avatar.textContent=avatarInitial(member.nickname||'访');
+  hint.textContent='等待画面';
+  waiting.append(avatar,hint);
+  figure.append(waiting);
+  let frame;
+  const ready=()=>{
+    waiting.remove();
+    if(frame!=null)media.cancelVideoFrameCallback(frame);
+    media.removeEventListener('emptied',ready);
+    for(const event of ['loadeddata','resize','playing'])media.removeEventListener(event,check)
+  };
+  const check=()=>{if(media.videoWidth&&media.readyState>=2)ready()};
+  media.addEventListener('emptied',ready);
+  if(media.requestVideoFrameCallback)frame=media.requestVideoFrameCallback(ready);
+  else for(const event of ['loadeddata','resize','playing'])media.addEventListener(event,check);
+  return ready
+}
+
 function gather(pc,timeout=8000){if(pc.iceGatheringState==='complete')return Promise.resolve();return new Promise(resolve=>{const timer=setTimeout(done,timeout);function done(){clearTimeout(timer);pc.removeEventListener('icegatheringstatechange',on);resolve()}function on(){if(pc.iceGatheringState==='complete')done()}pc.addEventListener('icegatheringstatechange',on)})}
 function connected(pc,timeout=20000){if(pc.connectionState==='connected')return Promise.resolve();return new Promise((resolve,reject)=>{const timer=setTimeout(()=>finish(new Error('媒体连接超时，请检查网络或配置 TURN')),timeout);function finish(e){clearTimeout(timer);pc.removeEventListener('connectionstatechange',on);e?reject(e):resolve()}function on(){if(pc.connectionState==='connected')finish();if(['failed','closed'].includes(pc.connectionState))finish(new Error('媒体连接失败'))}pc.addEventListener('connectionstatechange',on)})}
 export class CallUI {
@@ -466,12 +491,14 @@ export class CallUI {
      media.autoplay=true;media.playsInline=true;media.controls=true;
      const identity=identityLabel(member.nickname,member.id);
      media.setAttribute('aria-label',identity);
+     let showControls;
      if(voice){
        appendPerson(cap,member);
        figure.append(cap,media)
      }else{
        cap.textContent=identity;
        figure.append(media,cap);
+       showControls=waitForPicture(figure,media,member);
        const pin=document.createElement('button');
        pin.type='button';pin.className='focus-video';pin.textContent='放大';
        pin.setAttribute('aria-label','放大 '+cap.textContent);
@@ -484,7 +511,10 @@ export class CallUI {
      stream.addTrack(event.track);
      media.srcObject=stream;
      media.play().catch(e=>{
-       if(this.sub===sub&&e.name==='NotAllowedError'){this.fold(false);this.notice('点击对方的播放按钮即可收听')}
+       if(this.sub===sub&&e.name==='NotAllowedError'){
+         showControls?.();
+         this.fold(false);this.notice('点击对方的播放按钮即可收听')
+       }
      })
    }else stream.addTrack(event.track);
    event.track.addEventListener('ended',()=>{
